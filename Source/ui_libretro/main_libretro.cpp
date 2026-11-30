@@ -19,6 +19,9 @@
 
 #include <vector>
 #include <cstdlib>
+#include <chrono>
+#include <cstdarg>
+#include <cstdio>
 
 #define LOG_NAME "LIBRETRO"
 
@@ -46,6 +49,7 @@ static std::vector<struct retro_variable> m_vars =
         {"play_res_multi", "Resolution Multiplier; 1x|2x|4x|8x"},
         {"play_presentation_mode", "Presentation Mode; Fit Screen|Fill Screen|Original Size"},
         {"play_bilinear_filtering", "Force Bilinear Filtering; false|true"},
+        {"play_ee_speed", "EE Speed (Zaman); Auto|100%|85%|70%|55%|40%"},
         {NULL, NULL},
 };
 
@@ -337,6 +341,48 @@ void retro_cheat_set(unsigned index, bool enabled, const char* code)
 	(void)code;
 }
 
+// ---- Zaman patch: EE speed scale, manual or automatic (lowers emulated EE cycles per frame when the host cannot keep up) ----
+static const uint32 g_eeLevels[] = {100, 85, 70, 55, 40};
+static int g_eeLevel = 0;          // index in g_eeLevels
+static bool g_eeAuto = true;
+static retro_log_printf_t g_logCb = nullptr;
+extern "C" int zaman_ee_scale_pct() { return static_cast<int>(g_eeLevels[g_eeLevel]); }
+
+static void zamanLog(const char* fmt, ...)
+{
+	char buf[256];
+	va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof(buf), fmt, ap); va_end(ap);
+	if(g_logCb) g_logCb(RETRO_LOG_INFO, "[zaman] %s\n", buf);
+}
+
+static void applyEeLevel(int level, const char* why)
+{
+	if(level < 0) level = 0;
+	if(level > 4) level = 4;
+	if(level == g_eeLevel) return;
+	g_eeLevel = level;
+	if(m_virtualMachine) m_virtualMachine->SetEeFrequencyScale(g_eeLevels[level], 100);
+	zamanLog("ee_speed=%u%% (%s)", g_eeLevels[level], why);
+}
+
+// called once per retro_run with the wall time that retro_run took
+static void zamanAutoEe(double ms)
+{
+	if(!g_eeAuto || !m_virtualMachine) return;
+	static double sum = 0; static int n = 0; static int calm = 0; static int warm = 0;
+	if(warm < 900) { warm++; return; }            // first ~15 s are shader/JIT warm-up, not judged
+	sum += ms; n++;
+	if(n < 120) return;
+	double avg = sum / n; sum = 0; n = 0;
+	double rate = 60.0;
+	if(m_virtualMachine->m_ee && m_virtualMachine->m_ee->m_gs) rate = m_virtualMachine->m_ee->m_gs->GetCrtFrameRate();
+	if(rate < 30) rate = 60;
+	double budget = 1000.0 / rate;
+	if(avg > budget * 1.12) { calm = 0; applyEeLevel(g_eeLevel + 1, "host slow"); }
+	else if(avg < budget * 0.70) { if(++calm >= 5 && g_eeLevel > 0) { calm = 0; applyEeLevel(g_eeLevel - 1, "host has headroom"); } }
+	else calm = 0;
+}
+
 void updateVars()
 {
 	for(int i = 0; i < m_vars.size() - 1; ++i)
@@ -393,6 +439,18 @@ void updateVars()
 				}
 			}
 			break;
+			case 3:
+			{
+				std::string val(var.value);
+				if(val == "Auto") { g_eeAuto = true; }
+				else
+				{
+					g_eeAuto = false;
+					int pct = std::atoi(val.c_str());
+					for(int k = 0; k < 5; ++k) if(static_cast<int>(g_eeLevels[k]) == pct) applyEeLevel(k, "manual");
+				}
+			}
+			break;
 			}
 
 			if(videoUpdate)
@@ -422,6 +480,8 @@ void retro_run()
 {
 	// CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
 
+	if(!g_logCb) { struct retro_log_callback lc; if(g_environ_cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &lc) && lc.log) g_logCb = lc.log; }
+	auto zamanT0 = std::chrono::steady_clock::now();
 	checkVarsUpdates();
 
 	if(!first_run)
@@ -456,6 +516,7 @@ void retro_run()
 		if(m_virtualMachine->GetGSHandler())
 			m_virtualMachine->GetGSHandler()->ProcessSingleFrame();
 	}
+	zamanAutoEe(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - zamanT0).count());
 }
 
 void retro_reset(void)
