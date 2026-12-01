@@ -481,6 +481,10 @@ private:
 	RENDERSTATE m_renderState;
 	uint32 m_validGlState = 0;
 	VERTEXPARAMS m_vertexParams;
+	//Bytes last uploaded to the two uniform buffers: an upload is skipped when the new bytes are identical (the buffers are only written in DoRenderPass)
+	VERTEXPARAMS m_uploadedVertexParams;
+	FRAGMENTPARAMS m_uploadedFragmentParams;
+	bool m_vertexParamsUploaded = false, m_fragmentParamsUploaded = false;
 	FRAGMENTPARAMS m_fragmentParams;
 	Framework::OpenGl::CBuffer m_vertexParamsBuffer;
 	Framework::OpenGl::CBuffer m_fragmentParamsBuffer;

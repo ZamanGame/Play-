@@ -106,6 +106,8 @@ void CGSH_OpenGL::ReleaseImpl()
 	m_primBuffer.Reset();
 	m_primVertexArray.Reset();
 	m_vertexParamsBuffer.Reset();
+	m_vertexParamsUploaded = false;
+	m_fragmentParamsUploaded = false;
 	m_fragmentParamsBuffer.Reset();
 }
 
@@ -307,6 +309,8 @@ void CGSH_OpenGL::InitializeRC()
 	m_primBuffer = Framework::OpenGl::CBuffer::Create();
 	m_primVertexArray = GeneratePrimVertexArray();
 
+	m_vertexParamsUploaded = false;
+	m_fragmentParamsUploaded = false;
 	m_vertexParamsBuffer = GenerateUniformBlockBuffer(sizeof(VERTEXPARAMS));
 	m_fragmentParamsBuffer = GenerateUniformBlockBuffer(sizeof(FRAGMENTPARAMS));
 
@@ -1040,6 +1044,16 @@ void CGSH_OpenGL::SetupFramebuffer(uint64 frameReg, uint64 zbufReg, uint64 sciss
 	}
 	else
 	{
+	//Why the skip did not apply (first failing condition), and what the full path costs per reason
+	const auto zgMissT = ZamanPhase::Clock::now();
+	int zgMissReason;
+	if(!m_fbSetupCache.valid) zgMissReason = 0;
+	else if(!m_renderState.isValid || !m_renderState.isFramebufferStateValid) zgMissReason = 1;
+	else if((m_validGlState & GLSTATE_FRAMEBUFFER) == 0) zgMissReason = 2;
+	else if(m_fbSetupCache.frameBase != frame.GetBasePtr() || m_fbSetupCache.frameWidth != frame.GetWidth() ||
+	        m_fbSetupCache.framePsm != frame.nPsm || m_fbSetupCache.zbufBase != zbuf.GetBasePtr()) zgMissReason = 3;
+	else zgMissReason = 4;
+	ZamanPhase::fbMissN[zgMissReason].fetch_add(1, std::memory_order_relaxed);
 	//Check if we're drawing into a buffer that's been used for depth before
 	{
 		auto zbufWrite = make_convertible<ZBUF>(frameReg);
@@ -1090,6 +1104,7 @@ void CGSH_OpenGL::SetupFramebuffer(uint64 frameReg, uint64 zbufReg, uint64 sciss
 	m_fbSetupCache.framePsm = frame.nPsm;
 	m_fbSetupCache.zbufBase = zbuf.GetBasePtr();
 	m_fbSetupCache.framebuffer = framebuffer;
+	ZamanPhase::fbMissUs[zgMissReason].fetch_add(ZamanPhase::Us(ZamanPhase::Clock::now() - zgMissT), std::memory_order_relaxed);
 	}
 
 	//We assume that we will be drawing to this framebuffer and that we'll need
@@ -1771,21 +1786,51 @@ void CGSH_OpenGL::FlushVertexBuffer(unsigned site)
 
 void CGSH_OpenGL::DoRenderPass()
 {
+	auto zgDpT = ZamanPhase::Clock::now();
+	auto zgDpLap = [&](int i) {
+		auto now = ZamanPhase::Clock::now();
+		ZamanPhase::dpUs[i].fetch_add(ZamanPhase::Us(now - zgDpT), std::memory_order_relaxed);
+		ZamanPhase::dpN[i].fetch_add(1, std::memory_order_relaxed);
+		zgDpT = now;
+	};
+
 	if((m_validGlState & GLSTATE_VERTEX_PARAMS) == 0)
 	{
-		glBindBuffer(GL_UNIFORM_BUFFER, m_vertexParamsBuffer);
-		glBufferData(GL_UNIFORM_BUFFER, sizeof(VERTEXPARAMS), &m_vertexParams, GL_STREAM_DRAW);
-		CHECKGLERROR();
+		//The buffer already holds these exact bytes when they match the last upload: skip the orphaning glBufferData
+		if(!m_vertexParamsUploaded || memcmp(&m_uploadedVertexParams, &m_vertexParams, sizeof(VERTEXPARAMS)) != 0)
+		{
+			glBindBuffer(GL_UNIFORM_BUFFER, m_vertexParamsBuffer);
+			glBufferData(GL_UNIFORM_BUFFER, sizeof(VERTEXPARAMS), &m_vertexParams, GL_STREAM_DRAW);
+			CHECKGLERROR();
+			memcpy(&m_uploadedVertexParams, &m_vertexParams, sizeof(VERTEXPARAMS));
+			m_vertexParamsUploaded = true;
+			ZamanPhase::uboUp.fetch_add(1, std::memory_order_relaxed);
+		}
+		else
+		{
+			ZamanPhase::uboSkip.fetch_add(1, std::memory_order_relaxed);
+		}
 		m_validGlState |= GLSTATE_VERTEX_PARAMS;
 	}
 
 	if((m_validGlState & GLSTATE_FRAGMENT_PARAMS) == 0)
 	{
-		glBindBuffer(GL_UNIFORM_BUFFER, m_fragmentParamsBuffer);
-		glBufferData(GL_UNIFORM_BUFFER, sizeof(FRAGMENTPARAMS), &m_fragmentParams, GL_STREAM_DRAW);
-		CHECKGLERROR();
+		if(!m_fragmentParamsUploaded || memcmp(&m_uploadedFragmentParams, &m_fragmentParams, sizeof(FRAGMENTPARAMS)) != 0)
+		{
+			glBindBuffer(GL_UNIFORM_BUFFER, m_fragmentParamsBuffer);
+			glBufferData(GL_UNIFORM_BUFFER, sizeof(FRAGMENTPARAMS), &m_fragmentParams, GL_STREAM_DRAW);
+			CHECKGLERROR();
+			memcpy(&m_uploadedFragmentParams, &m_fragmentParams, sizeof(FRAGMENTPARAMS));
+			m_fragmentParamsUploaded = true;
+			ZamanPhase::uboUp.fetch_add(1, std::memory_order_relaxed);
+		}
+		else
+		{
+			ZamanPhase::uboSkip.fetch_add(1, std::memory_order_relaxed);
+		}
 		m_validGlState |= GLSTATE_FRAGMENT_PARAMS;
 	}
+	zgDpLap(0);
 
 	if((m_validGlState & GLSTATE_PROGRAM) == 0)
 	{
@@ -1833,6 +1878,8 @@ void CGSH_OpenGL::DoRenderPass()
 		m_validGlState |= GLSTATE_DEPTHMASK;
 	}
 
+	zgDpLap(1);
+
 	if((m_validGlState & GLSTATE_TEXTURE) == 0)
 	{
 		glActiveTexture(GL_TEXTURE0);
@@ -1853,11 +1900,14 @@ void CGSH_OpenGL::DoRenderPass()
 		m_validGlState |= GLSTATE_TEXTURE;
 	}
 
+	zgDpLap(2);
+
 	if((m_validGlState & GLSTATE_FRAMEBUFFER) == 0)
 	{
 		glBindFramebuffer(GL_FRAMEBUFFER, m_renderState.framebufferHandle);
 		m_validGlState |= GLSTATE_FRAMEBUFFER;
 	}
+	zgDpLap(1);
 
 	glBindBufferBase(GL_UNIFORM_BUFFER, 0, m_vertexParamsBuffer);
 	glBindBufferBase(GL_UNIFORM_BUFFER, 1, m_fragmentParamsBuffer);
@@ -1888,7 +1938,9 @@ void CGSH_OpenGL::DoRenderPass()
 		break;
 	}
 
+	zgDpLap(3);
 	glDrawArrays(primitiveMode, 0, m_vertexBuffer.size());
+	zgDpLap(4);
 
 	m_drawCallCount++;
 }

@@ -18,11 +18,15 @@ inline std::atomic<uint64_t> flushSiteUs[10], flushSiteN[10], flushCause[8], xfe
 inline std::atomic<uint64_t> setupUs[4], setupN[4], fbSkip{0};
 // v114 SetupTexture split (nested inside su_us[2]): 0 SearchTextureFramebuffer, 1 texture cache search/insert, 2 dirty page upload, 3 PreparePalette. txNeg = framebuffer searches answered by the memo.
 inline std::atomic<uint64_t> texUs[4], texN[4], txNeg{0};
+// v115 DoRenderPass split (nested inside flush): 0 uniform buffer uploads, 1 GL state (viewport/scissor/blend/depth/mask/framebuffer), 2 texture bind + params, 3 vertex upload + VAO + buffer bases, 4 glDrawArrays. uboUp/uboSkip = uniform buffer uploads done / skipped because bytes were identical.
+inline std::atomic<uint64_t> dpUs[5], dpN[5], uboUp{0}, uboSkip{0};
+// v115 SetupFramebuffer miss reasons (first failing condition): 0 no cache, 1 render state invalid, 2 GL framebuffer bit cleared, 3 base/width/psm/zbuf changed, 4 dirty pages. Counts and microseconds of the full path.
+inline std::atomic<uint64_t> fbMissN[5], fbMissUs[5];
 inline std::atomic<bool> boundedWait{true};
 inline std::atomic<uint64_t> yields{0};
 inline std::atomic<uint64_t> audioIn{0}, audioOut{0}, audioDrop{0};
 inline void Reset() {
  shaderUs=0; shaderCount=0; flushUs=0; flushCount=0; gsMaxUs=0; gsCalls=0; yields=0; audioIn=0; audioOut=0; audioDrop=0; eeNs=0; vblanks=0; gsUs=0; waitUs=0; flips=0; dirtyFlips=0; presents=0;
- for(auto& a:flushSiteUs)a=0; for(auto& a:flushSiteN)a=0; for(auto& a:flushCause)a=0; for(auto& a:xferUs)a=0; for(auto& a:xferN)a=0; ctxUs=0; ctxN=0; for(auto& a:setupUs)a=0; for(auto& a:setupN)a=0; fbSkip=0; for(auto& a:texUs)a=0; for(auto& a:texN)a=0; txNeg=0;
+ for(auto& a:flushSiteUs)a=0; for(auto& a:flushSiteN)a=0; for(auto& a:flushCause)a=0; for(auto& a:xferUs)a=0; for(auto& a:xferN)a=0; ctxUs=0; ctxN=0; for(auto& a:setupUs)a=0; for(auto& a:setupN)a=0; fbSkip=0; for(auto& a:texUs)a=0; for(auto& a:texN)a=0; txNeg=0; for(auto& a:dpUs)a=0; for(auto& a:dpN)a=0; uboUp=0; uboSkip=0; for(auto& a:fbMissN)a=0; for(auto& a:fbMissUs)a=0;
 }
 }
