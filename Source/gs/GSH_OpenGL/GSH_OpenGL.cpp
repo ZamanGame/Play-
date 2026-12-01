@@ -1784,6 +1784,20 @@ void CGSH_OpenGL::FlushVertexBuffer(unsigned site)
 		m_renderState.shaderHandle = *shader;
 		m_validGlState &= ~GLSTATE_PROGRAM;
 	}
+	{
+		//Merge feasibility counters (no behavior change): how many flushes could have joined the previous one if only the shader program (and the texture) differed
+		const auto& rs = m_renderState;
+		unsigned primClass = (m_primitiveType == PRIM_POINT) ? 0 : ((m_primitiveType == PRIM_LINE || m_primitiveType == PRIM_LINESTRIP) ? 1 : 2);
+		bool target = m_mgValid && rs.frameReg == m_mgFrame && rs.zbufReg == m_mgZbuf && rs.scissorReg == m_mgScissor && primClass == m_mgPrimClass;
+		bool blend = target && rs.alphaReg == m_mgAlpha && rs.testReg == m_mgTest;
+		bool tex = target && rs.tex0Reg == m_mgTex0;
+		ZamanPhase::mergeN[0].fetch_add(1, std::memory_order_relaxed);
+		if(target) ZamanPhase::mergeN[1].fetch_add(1, std::memory_order_relaxed);
+		if(blend) ZamanPhase::mergeN[2].fetch_add(1, std::memory_order_relaxed);
+		if(blend && tex) ZamanPhase::mergeN[3].fetch_add(1, std::memory_order_relaxed);
+		if(!target) ZamanPhase::mergeN[4].fetch_add(1, std::memory_order_relaxed);
+		m_mgValid = true; m_mgFrame = rs.frameReg; m_mgZbuf = rs.zbufReg; m_mgScissor = rs.scissorReg; m_mgPrimClass = primClass; m_mgAlpha = rs.alphaReg; m_mgTest = rs.testReg; m_mgTex0 = rs.tex0Reg;
+	}
 	DoRenderPass();
 	m_vertexBuffer.clear();
 }
