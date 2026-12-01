@@ -345,7 +345,7 @@ private:
 	void Prim_Triangle();
 	void Prim_Sprite();
 
-	void FlushVertexBuffer();
+	void FlushVertexBuffer(unsigned site = 0);
 	void DoRenderPass();
 
 	void CopyToFb(int32, int32, int32, int32, int32, int32, int32, int32, int32, int32);

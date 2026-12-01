@@ -128,7 +128,7 @@ void CGSH_OpenGL::ResetImpl()
 
 void CGSH_OpenGL::MarkNewFrame()
 {
-	FlushVertexBuffer();
+	FlushVertexBuffer(8);
 	m_renderState.isValid = false;
 	m_validGlState = 0;
 	CGSHandler::MarkNewFrame();
@@ -136,7 +136,7 @@ void CGSH_OpenGL::MarkNewFrame()
 
 void CGSH_OpenGL::FlipImpl(const DISPLAY_INFO& dispInfo)
 {
-	FlushVertexBuffer();
+	FlushVertexBuffer(9);
 	m_renderState.isValid = false;
 	m_validGlState = 0;
 
@@ -540,6 +540,7 @@ Framework::OpenGl::ProgramPtr CGSH_OpenGL::GetShaderFromCaps(const SHADERCAPS& s
 
 void CGSH_OpenGL::SetRenderingContext(uint64 primReg)
 {
+ ZamanPhase::Timer zgCtxTimer(ZamanPhase::ctxUs,ZamanPhase::ctxN);
 	auto prim = make_convertible<PRMODE>(primReg);
 
 	unsigned int context = prim.nContext;
@@ -621,9 +622,14 @@ void CGSH_OpenGL::SetRenderingContext(uint64 primReg)
 	bool fogColorChanged = !m_renderState.isValid || (m_renderState.fogColReg != fogColReg);
 
 	bool needFlush = shaderChanged || primChanged || alphaChanged || testChanged || zbufChanged || framebufferRelatedChanged || textureChanged || fogColorChanged;
+	if(needFlush && !m_vertexBuffer.empty())
+	{
+		const bool zgC[8]={shaderChanged,primChanged,alphaChanged,testChanged,zbufChanged,framebufferRelatedChanged,textureChanged,fogColorChanged};
+		for(int i=0;i<8;i++) if(zgC[i]) ZamanPhase::flushCause[i].fetch_add(1,std::memory_order_relaxed);
+	}
 	if(needFlush)
 	{
-		FlushVertexBuffer();
+		FlushVertexBuffer(0);
 	}
 
 	//--------------------------------------------------------
@@ -1707,9 +1713,10 @@ void CGSH_OpenGL::Prim_Sprite()
 	m_vertexBuffer.insert(m_vertexBuffer.end(), std::begin(vertices), std::end(vertices));
 }
 
-void CGSH_OpenGL::FlushVertexBuffer()
+void CGSH_OpenGL::FlushVertexBuffer(unsigned site)
 {
 	if(m_vertexBuffer.empty()) return;
+ ZamanPhase::Timer zgSiteTimer(ZamanPhase::flushSiteUs[site<10?site:0],ZamanPhase::flushSiteN[site<10?site:0]);
  ZamanPhase::Timer zgFlushTimer(ZamanPhase::flushUs,ZamanPhase::flushCount);
 
 	assert(m_renderState.isValid == true);
@@ -1861,7 +1868,7 @@ void CGSH_OpenGL::DrawToDepth(unsigned int primitiveType, uint64 primReg)
 	if(primitiveType != PRIM_SPRITE) return;
 
 	//Invalidate state
-	FlushVertexBuffer();
+	FlushVertexBuffer(1);
 	m_renderState.isValid = false;
 
 	auto prim = make_convertible<PRMODE>(primReg);
@@ -1957,7 +1964,7 @@ void CGSH_OpenGL::ProcessPrim(uint64 value)
 	unsigned int newPrimitiveType = static_cast<unsigned int>(value & 0x07);
 	if(newPrimitiveType != m_primitiveType)
 	{
-		FlushVertexBuffer();
+		FlushVertexBuffer(2);
 	}
 	m_primitiveType = newPrimitiveType;
 	switch(m_primitiveType)
@@ -2107,9 +2114,10 @@ void CGSH_OpenGL::VertexKick(uint8 nRegister, uint64 nValue)
 
 void CGSH_OpenGL::ProcessHostToLocalTransfer()
 {
+ ZamanPhase::Timer zgXfer(ZamanPhase::xferUs[0],ZamanPhase::xferN[0]);
 	if(m_trxCtx.nDirty)
 	{
-		FlushVertexBuffer();
+		FlushVertexBuffer(3);
 		m_renderState.isTextureStateValid = false;
 		m_renderState.isFramebufferStateValid = false;
 
@@ -2132,6 +2140,7 @@ void CGSH_OpenGL::ProcessHostToLocalTransfer()
 
 void CGSH_OpenGL::ProcessLocalToHostTransfer()
 {
+ ZamanPhase::Timer zgXfer(ZamanPhase::xferUs[1],ZamanPhase::xferN[1]);
 	//This is constrained to work only with ps2autotest, will be unconstrained later
 
 	auto bltBuf = make_convertible<BITBLTBUF>(m_nReg[GS_REG_BITBLTBUF]);
@@ -2153,7 +2162,7 @@ void CGSH_OpenGL::ProcessLocalToHostTransfer()
 	if(framebufferIterator == std::end(m_framebuffers)) return;
 	const auto& framebuffer = (*framebufferIterator);
 
-	FlushVertexBuffer();
+	FlushVertexBuffer(4);
 	m_renderState.isValid = false;
 
 	auto pixels = new uint32[trxReg.nRRW * trxReg.nRRH];
@@ -2180,6 +2189,7 @@ void CGSH_OpenGL::ProcessLocalToHostTransfer()
 
 void CGSH_OpenGL::ProcessLocalToLocalTransfer()
 {
+ ZamanPhase::Timer zgXfer(ZamanPhase::xferUs[2],ZamanPhase::xferN[2]);
 	auto bltBuf = make_convertible<BITBLTBUF>(m_nReg[GS_REG_BITBLTBUF]);
 	auto srcFramebufferIterator = std::find_if(m_framebuffers.begin(), m_framebuffers.end(),
 	                                           [&](const FramebufferPtr& framebuffer) {
@@ -2197,7 +2207,7 @@ void CGSH_OpenGL::ProcessLocalToLocalTransfer()
 
 	if(foundSrc && foundDest)
 	{
-		FlushVertexBuffer();
+		FlushVertexBuffer(5);
 		m_renderState.isValid = false;
 
 		const auto& srcFramebuffer = (*srcFramebufferIterator);
@@ -2217,7 +2227,7 @@ void CGSH_OpenGL::ProcessLocalToLocalTransfer()
 	}
 	else if(foundSrc && !foundDest)
 	{
-		FlushVertexBuffer();
+		FlushVertexBuffer(6);
 		m_renderState.isValid = false;
 
 		auto trxPos = make_convertible<TRXPOS>(m_nReg[GS_REG_TRXPOS]);
@@ -2255,7 +2265,8 @@ void CGSH_OpenGL::ProcessLocalToLocalTransfer()
 
 void CGSH_OpenGL::ProcessClutTransfer(uint32 csa, uint32)
 {
-	FlushVertexBuffer();
+ ZamanPhase::Timer zgXfer(ZamanPhase::xferUs[3],ZamanPhase::xferN[3]);
+	FlushVertexBuffer(7);
 	m_renderState.isTextureStateValid = false;
 	PalCache_Invalidate(csa);
 }
