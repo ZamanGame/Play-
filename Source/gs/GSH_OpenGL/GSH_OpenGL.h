@@ -247,6 +247,10 @@ private:
 		Framework::OpenGl::CRenderbuffer m_colorBufferMs;
 
 		CGsCachedArea m_cachedArea;
+
+		//GL state already applied to m_framebuffer: serial of the depth buffer attached (0 = unknown) and whether glDrawBuffers was set
+		uint64 m_attachedDepthSerial = 0;
+		bool m_drawBufferSet = false;
 	};
 	typedef std::shared_ptr<CFramebuffer> FramebufferPtr;
 	typedef std::vector<FramebufferPtr> FramebufferList;
@@ -262,6 +266,7 @@ private:
 		uint32 m_height;
 		uint32 m_psm;
 		Framework::OpenGl::CRenderbuffer m_depthBuffer;
+		uint64 m_serial = 0;
 	};
 	typedef std::shared_ptr<CDepthbuffer> DepthbufferPtr;
 	typedef std::vector<DepthbufferPtr> DepthbufferList;

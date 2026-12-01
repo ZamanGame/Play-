@@ -28,11 +28,13 @@ inline uint64_t Ns(Clock::duration d) { return std::chrono::duration_cast<std::c
 struct NsTimer { std::atomic<uint64_t>& ns; Clock::time_point start=Clock::now(); explicit NsTimer(std::atomic<uint64_t>& n):ns(n){} ~NsTimer(){ns.fetch_add(Ns(Clock::now()-start),std::memory_order_relaxed);} };
 // v117 merge feasibility (counts only): 0 flushes, 1 same render target+depth+scissor+prim class as previous flush, 2 also same blend+test regs, 3 also same texture (tex0), 4 target changed.
 inline std::atomic<uint64_t> mergeN[5];
+// v119 SetupFramebuffer full path split in ns (nested in su_us[3]): 0 FindDepthbuffer(draw-to-depth check)+FindFramebuffer/create, 1 CommitFramebufferDirtyPages, 2 FindDepthbuffer/create for zbuf, 3 GL calls (bind, depth attach, draw buffers). fbAtt: 0 depth attaches done, 1 depth attaches skipped, 2 glDrawBuffers done, 3 glDrawBuffers skipped.
+inline std::atomic<uint64_t> fbPhNs[4], fbAtt[4];
 inline std::atomic<bool> boundedWait{true};
 inline std::atomic<uint64_t> yields{0};
 inline std::atomic<uint64_t> audioIn{0}, audioOut{0}, audioDrop{0};
 inline void Reset() {
  shaderUs=0; shaderCount=0; flushUs=0; flushCount=0; gsMaxUs=0; gsCalls=0; yields=0; audioIn=0; audioOut=0; audioDrop=0; eeNs=0; vblanks=0; gsUs=0; waitUs=0; flips=0; dirtyFlips=0; presents=0;
- for(auto& a:flushSiteUs)a=0; for(auto& a:flushSiteN)a=0; for(auto& a:flushCause)a=0; for(auto& a:xferUs)a=0; for(auto& a:xferN)a=0; ctxUs=0; ctxN=0; for(auto& a:setupUs)a=0; for(auto& a:setupN)a=0; fbSkip=0; for(auto& a:texUs)a=0; for(auto& a:texN)a=0; txNeg=0; for(auto& a:dpUs)a=0; for(auto& a:dpN)a=0; uboUp=0; uboSkip=0; for(auto& a:fbMissN)a=0; for(auto& a:fbMissUs)a=0; for(auto& a:gsNs)a=0; for(auto& a:mergeN)a=0;
+ for(auto& a:flushSiteUs)a=0; for(auto& a:flushSiteN)a=0; for(auto& a:flushCause)a=0; for(auto& a:xferUs)a=0; for(auto& a:xferN)a=0; ctxUs=0; ctxN=0; for(auto& a:setupUs)a=0; for(auto& a:setupN)a=0; fbSkip=0; for(auto& a:texUs)a=0; for(auto& a:texN)a=0; txNeg=0; for(auto& a:dpUs)a=0; for(auto& a:dpN)a=0; uboUp=0; uboSkip=0; for(auto& a:fbMissN)a=0; for(auto& a:fbMissUs)a=0; for(auto& a:gsNs)a=0; for(auto& a:fbPhNs)a=0; for(auto& a:fbAtt)a=0; for(auto& a:mergeN)a=0;
 }
 }

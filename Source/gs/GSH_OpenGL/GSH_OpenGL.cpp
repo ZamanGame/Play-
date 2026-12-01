@@ -1058,6 +1058,12 @@ void CGSH_OpenGL::SetupFramebuffer(uint64 frameReg, uint64 zbufReg, uint64 sciss
 	        m_fbSetupCache.framePsm != frame.nPsm || m_fbSetupCache.zbufBase != zbuf.GetBasePtr()) zgMissReason = 3;
 	else zgMissReason = 4;
 	ZamanPhase::fbMissN[zgMissReason].fetch_add(1, std::memory_order_relaxed);
+	auto zgPhT = ZamanPhase::Clock::now();
+	auto zgPhLap = [&](int i) {
+		auto now = ZamanPhase::Clock::now();
+		ZamanPhase::fbPhNs[i].fetch_add(ZamanPhase::Ns(now - zgPhT), std::memory_order_relaxed);
+		zgPhT = now;
+	};
 	//Check if we're drawing into a buffer that's been used for depth before
 	{
 		auto zbufWrite = make_convertible<ZBUF>(frameReg);
@@ -1074,8 +1080,10 @@ void CGSH_OpenGL::SetupFramebuffer(uint64 frameReg, uint64 zbufReg, uint64 sciss
 			m_fbListGen++;
 		PopulateFramebuffer(framebuffer);
 	}
+	zgPhLap(0);
 
 	CommitFramebufferDirtyPages(framebuffer, scissor.scay0, scissor.scay1);
+	zgPhLap(1);
 
 	auto depthbuffer = FindDepthbuffer(zbuf, frame);
 	if(!depthbuffer)
@@ -1083,12 +1091,23 @@ void CGSH_OpenGL::SetupFramebuffer(uint64 frameReg, uint64 zbufReg, uint64 sciss
 		depthbuffer = DepthbufferPtr(new CDepthbuffer(zbuf.GetBasePtr(), frame.GetWidth(), FRAMEBUFFER_HEIGHT, zbuf.nPsm, m_fbScale, m_multisampleEnabled));
 		m_depthbuffers.push_back(depthbuffer);
 	}
+	zgPhLap(2);
 
 	assert(framebuffer->m_width == depthbuffer->m_width);
 
 	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer->m_framebuffer);
 
-	glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depthbuffer->m_depthBuffer);
+	//The depth attachment and draw buffer belong to the framebuffer object and persist: re-apply them only when they differ from what this object already has
+	if(framebuffer->m_attachedDepthSerial != depthbuffer->m_serial)
+	{
+		glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depthbuffer->m_depthBuffer);
+		framebuffer->m_attachedDepthSerial = depthbuffer->m_serial;
+		ZamanPhase::fbAtt[0].fetch_add(1, std::memory_order_relaxed);
+	}
+	else
+	{
+		ZamanPhase::fbAtt[1].fetch_add(1, std::memory_order_relaxed);
+	}
 	CHECKGLERROR();
 
 	assert(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
@@ -1096,11 +1115,19 @@ void CGSH_OpenGL::SetupFramebuffer(uint64 frameReg, uint64 zbufReg, uint64 sciss
 	m_renderState.framebufferHandle = framebuffer->m_framebuffer;
 	m_validGlState |= GLSTATE_FRAMEBUFFER; //glBindFramebuffer used to set just above
 
+	if(!framebuffer->m_drawBufferSet)
 	{
 		GLenum drawBufferId = GL_COLOR_ATTACHMENT0;
 		glDrawBuffers(1, &drawBufferId);
+		framebuffer->m_drawBufferSet = true;
+		ZamanPhase::fbAtt[2].fetch_add(1, std::memory_order_relaxed);
 		CHECKGLERROR();
 	}
+	else
+	{
+		ZamanPhase::fbAtt[3].fetch_add(1, std::memory_order_relaxed);
+	}
+	zgPhLap(3);
 
 	m_fbSetupCache.valid = true;
 	m_fbSetupCache.frameBase = frame.GetBasePtr();
@@ -1993,6 +2020,8 @@ void CGSH_OpenGL::DrawToDepth(unsigned int primitiveType, uint64 primReg)
 	auto depthbuffer = FindDepthbuffer(zbufWrite, frame);
 	assert(depthbuffer);
 
+	//This attach goes to whatever framebuffer is bound, so forget what every framebuffer object is known to have attached
+	for(auto& zgFb : m_framebuffers) zgFb->m_attachedDepthSerial = 0;
 	glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depthbuffer->m_depthBuffer);
 	CHECKGLERROR();
 
@@ -2774,6 +2803,8 @@ CGSH_OpenGL::CDepthbuffer::CDepthbuffer(uint32 basePtr, uint32 width, uint32 hei
     , m_height(height)
     , m_psm(psm)
 {
+	static uint64 s_depthSerial = 0;
+	m_serial = ++s_depthSerial;
 	//Build depth attachment
 	m_depthBuffer = Framework::OpenGl::CRenderbuffer::Create();
 	glBindRenderbuffer(GL_RENDERBUFFER, m_depthBuffer);
