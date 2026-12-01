@@ -678,29 +678,45 @@ void retro_init()
 	first_run = false;
 }
 
+#include <fcntl.h>
+#include <unistd.h>
+#include <cstdlib>
+#include <cstdio>
+#include <cstring>
+static void zgCrumb(const char* s) { const char* p = getenv("ZG_CRUMB"); if (!p || !*p) return; int fd = open(p, O_WRONLY | O_CREAT | O_APPEND, 0600); if (fd < 0) return; (void)!write(fd, s, strlen(s)); (void)!write(fd, "\n", 1); close(fd); }
+
 void retro_deinit()
 {
 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
 
 	if(m_virtualMachine)
 	{
+		zgCrumb("core.deinit pause");
 		m_virtualMachine->PauseAsync();
 		auto gsHandler = static_cast<CGSH_OpenGL_Libretro*>(m_virtualMachine->GetGSHandler());
 		if(gsHandler)
 		{
 			// Note: since we've forced GS into running on this/main/libretro thread
 			// we need to clear its queue, to prevent it from locking up VM
+			int zgN = 0;
 			while(m_virtualMachine->GetStatus() != CVirtualMachine::PAUSED)
 			{
+				if(zgN < 3 || zgN % 10000 == 0) { char b[48]; snprintf(b, sizeof(b), "core.deinit wait paused n=%d", zgN); zgCrumb(b); } zgN++;
 				std::this_thread::yield();
 				gsHandler->Release();
 			}
 		}
+		zgCrumb("core.deinit paused");
 		m_virtualMachine->DestroyPadHandler();
+		zgCrumb("core.deinit pad destroyed");
 		m_virtualMachine->DestroyGSHandler();
+		zgCrumb("core.deinit gs destroyed");
 		m_virtualMachine->DestroySoundHandler();
+		zgCrumb("core.deinit sound destroyed");
 		m_virtualMachine->Destroy();
+		zgCrumb("core.deinit vm destroyed");
 		delete m_virtualMachine;
+		zgCrumb("core.deinit vm deleted");
 		m_virtualMachine = nullptr;
 	}
 	libretro_supports_bitmasks = false;
