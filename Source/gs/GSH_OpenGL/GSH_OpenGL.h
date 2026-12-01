@@ -436,6 +436,7 @@ private:
 	Framework::OpenGl::CBuffer m_primBuffer;
 	enum { PRIM_RING_BYTES = 2 * 1024 * 1024 };
 	size_t m_primRingOffset = 0;
+	uint32 m_zgWriteCtr = 0;
 	bool m_mgValid = false;
 	uint64 m_mgFrame = 0, m_mgZbuf = 0, m_mgScissor = 0, m_mgAlpha = 0, m_mgTest = 0, m_mgTex0 = 0;
 	unsigned m_mgPrimClass = 0;

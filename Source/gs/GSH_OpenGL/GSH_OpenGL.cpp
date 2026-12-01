@@ -2053,11 +2053,22 @@ void CGSH_OpenGL::CopyToFb(
 
 void CGSH_OpenGL::WriteRegisterImpl(uint8 nRegister, uint64 nData)
 {
-	ZamanPhase::Timer zgWrT(ZamanPhase::kickUs[0], ZamanPhase::kickN[0]);
+	//Time 1 write in 64 (nanoseconds, scaled by 64) so the timers do not distort the 8M writes per 5 s
+	const bool zgSample = ((++m_zgWriteCtr) & 63) == 0;
+	ZamanPhase::Clock::time_point zgT0;
+	if(zgSample) zgT0 = ZamanPhase::Clock::now();
+	struct ZgEnd
 	{
-		ZamanPhase::Timer zgBaseT(ZamanPhase::kickUs[4], ZamanPhase::kickN[4]);
-		CGSHandler::WriteRegisterImpl(nRegister, nData);
-	}
+		bool s; ZamanPhase::Clock::time_point t0; bool kick;
+		~ZgEnd()
+		{
+			if(!s) return;
+			uint64_t ns = ZamanPhase::Ns(ZamanPhase::Clock::now() - t0) * 64;
+			ZamanPhase::gsNs[1].fetch_add(ns, std::memory_order_relaxed);
+			ZamanPhase::gsNs[kick ? 2 : 3].fetch_add(ns, std::memory_order_relaxed);
+		}
+	} zgEnd{zgSample, zgT0, nRegister == GS_REG_XYZ2 || nRegister == GS_REG_XYZ3 || nRegister == GS_REG_XYZF2 || nRegister == GS_REG_XYZF3};
+	CGSHandler::WriteRegisterImpl(nRegister, nData);
 
 	switch(nRegister)
 	{
@@ -2105,7 +2116,6 @@ void CGSH_OpenGL::ProcessPrim(uint64 value)
 
 void CGSH_OpenGL::VertexKick(uint8 nRegister, uint64 nValue)
 {
-	ZamanPhase::Timer zgVkT(ZamanPhase::kickUs[1], ZamanPhase::kickN[1]);
 	if(m_pendingPrim)
 	{
 		m_pendingPrim = false;
@@ -2154,7 +2164,6 @@ void CGSH_OpenGL::VertexKick(uint8 nRegister, uint64 nValue)
 			// Fast skip if nothing relevant changed since last draw
 			bool needCtx = true;
 			{
-			ZamanPhase::Timer zgCmpT(ZamanPhase::kickUs[2], ZamanPhase::kickN[2]);
 			if(m_renderState.isValid && m_renderState.isTextureStateValid && m_renderState.isFramebufferStateValid)
 			{
 				uint64 primReg = m_PrimitiveMode;
@@ -2190,7 +2199,6 @@ void CGSH_OpenGL::VertexKick(uint8 nRegister, uint64 nValue)
 		}
 
 		{
-		ZamanPhase::Timer zgPrimT(ZamanPhase::kickUs[3], ZamanPhase::kickN[3]);
 		switch(m_primitiveType)
 		{
 		case PRIM_POINT:

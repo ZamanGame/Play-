@@ -22,8 +22,10 @@ inline std::atomic<uint64_t> texUs[4], texN[4], txNeg{0};
 inline std::atomic<uint64_t> dpUs[5], dpN[5], uboUp{0}, uboSkip{0};
 // v115 SetupFramebuffer miss reasons (first failing condition): 0 no cache, 1 render state invalid, 2 GL framebuffer bit cleared, 3 base/width/psm/zbuf changed, 4 dirty pages. Counts and microseconds of the full path.
 inline std::atomic<uint64_t> fbMissN[5], fbMissUs[5];
-// v116 register-write path split (nested): 0 WriteRegisterImpl total (all registers, includes everything below plus flush/ctx), 1 VertexKick total, 2 fast-skip state compare, 3 Prim_* vertex assembly switch, 4 base CGSHandler::WriteRegisterImpl. ringWrap = vertex ring buffer orphan count.
-inline std::atomic<uint64_t> kickUs[5], kickN[5], ringWrap{0};
+// v118 GS thread time in nanoseconds (nested, do not sum): 0 SubmitWriteBufferImpl total, 1 all register writes (sampled 1 in 64, scaled), 2 vertex-kick writes (sampled), 3 other register writes (sampled), 4 every mailbox call total, 5 FeedImageDataImpl, 6 register writes processed (exact count), 7 sampled-write timer cost estimate unused (0). Other mailbox calls = 4 minus 0.
+inline std::atomic<uint64_t> gsNs[8];
+inline uint64_t Ns(Clock::duration d) { return std::chrono::duration_cast<std::chrono::nanoseconds>(d).count(); }
+struct NsTimer { std::atomic<uint64_t>& ns; Clock::time_point start=Clock::now(); explicit NsTimer(std::atomic<uint64_t>& n):ns(n){} ~NsTimer(){ns.fetch_add(Ns(Clock::now()-start),std::memory_order_relaxed);} };
 // v117 merge feasibility (counts only): 0 flushes, 1 same render target+depth+scissor+prim class as previous flush, 2 also same blend+test regs, 3 also same texture (tex0), 4 target changed.
 inline std::atomic<uint64_t> mergeN[5];
 inline std::atomic<bool> boundedWait{true};
@@ -31,6 +33,6 @@ inline std::atomic<uint64_t> yields{0};
 inline std::atomic<uint64_t> audioIn{0}, audioOut{0}, audioDrop{0};
 inline void Reset() {
  shaderUs=0; shaderCount=0; flushUs=0; flushCount=0; gsMaxUs=0; gsCalls=0; yields=0; audioIn=0; audioOut=0; audioDrop=0; eeNs=0; vblanks=0; gsUs=0; waitUs=0; flips=0; dirtyFlips=0; presents=0;
- for(auto& a:flushSiteUs)a=0; for(auto& a:flushSiteN)a=0; for(auto& a:flushCause)a=0; for(auto& a:xferUs)a=0; for(auto& a:xferN)a=0; ctxUs=0; ctxN=0; for(auto& a:setupUs)a=0; for(auto& a:setupN)a=0; fbSkip=0; for(auto& a:texUs)a=0; for(auto& a:texN)a=0; txNeg=0; for(auto& a:dpUs)a=0; for(auto& a:dpN)a=0; uboUp=0; uboSkip=0; for(auto& a:fbMissN)a=0; for(auto& a:fbMissUs)a=0; for(auto& a:kickUs)a=0; for(auto& a:kickN)a=0; ringWrap=0; for(auto& a:mergeN)a=0;
+ for(auto& a:flushSiteUs)a=0; for(auto& a:flushSiteN)a=0; for(auto& a:flushCause)a=0; for(auto& a:xferUs)a=0; for(auto& a:xferN)a=0; ctxUs=0; ctxN=0; for(auto& a:setupUs)a=0; for(auto& a:setupN)a=0; fbSkip=0; for(auto& a:texUs)a=0; for(auto& a:texN)a=0; txNeg=0; for(auto& a:dpUs)a=0; for(auto& a:dpN)a=0; uboUp=0; uboSkip=0; for(auto& a:fbMissN)a=0; for(auto& a:fbMissUs)a=0; for(auto& a:gsNs)a=0; for(auto& a:mergeN)a=0;
 }
 }
