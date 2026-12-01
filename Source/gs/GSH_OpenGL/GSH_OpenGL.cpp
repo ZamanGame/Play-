@@ -1095,7 +1095,18 @@ void CGSH_OpenGL::SetupFramebuffer(uint64 frameReg, uint64 zbufReg, uint64 sciss
 
 	assert(framebuffer->m_width == depthbuffer->m_width);
 
+	{
+		const bool zgSameHandle = (m_renderState.framebufferHandle == framebuffer->m_framebuffer);
+		const bool zgStateOk = (m_validGlState & GLSTATE_FRAMEBUFFER) != 0;
+		ZamanPhase::fbBindN[zgSameHandle ? (zgStateOk ? 0 : 1) : 2].fetch_add(1, std::memory_order_relaxed);
+	}
+	auto zgGlT = ZamanPhase::Clock::now();
 	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer->m_framebuffer);
+	{
+		auto now = ZamanPhase::Clock::now();
+		ZamanPhase::fbBindNs[0].fetch_add(ZamanPhase::Ns(now - zgGlT), std::memory_order_relaxed);
+		zgGlT = now;
+	}
 
 	//The depth attachment and draw buffer belong to the framebuffer object and persist: re-apply them only when they differ from what this object already has
 	if(framebuffer->m_attachedDepthSerial != depthbuffer->m_serial)
@@ -1103,6 +1114,11 @@ void CGSH_OpenGL::SetupFramebuffer(uint64 frameReg, uint64 zbufReg, uint64 sciss
 		glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depthbuffer->m_depthBuffer);
 		framebuffer->m_attachedDepthSerial = depthbuffer->m_serial;
 		ZamanPhase::fbAtt[0].fetch_add(1, std::memory_order_relaxed);
+		{
+			auto now = ZamanPhase::Clock::now();
+			ZamanPhase::fbBindNs[1].fetch_add(ZamanPhase::Ns(now - zgGlT), std::memory_order_relaxed);
+			zgGlT = now;
+		}
 	}
 	else
 	{
@@ -1121,6 +1137,7 @@ void CGSH_OpenGL::SetupFramebuffer(uint64 frameReg, uint64 zbufReg, uint64 sciss
 		glDrawBuffers(1, &drawBufferId);
 		framebuffer->m_drawBufferSet = true;
 		ZamanPhase::fbAtt[2].fetch_add(1, std::memory_order_relaxed);
+		ZamanPhase::fbBindNs[2].fetch_add(ZamanPhase::Ns(ZamanPhase::Clock::now() - zgGlT), std::memory_order_relaxed);
 		CHECKGLERROR();
 	}
 	else

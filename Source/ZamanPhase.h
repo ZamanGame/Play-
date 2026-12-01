@@ -30,11 +30,15 @@ struct NsTimer { std::atomic<uint64_t>& ns; Clock::time_point start=Clock::now()
 inline std::atomic<uint64_t> mergeN[5];
 // v119 SetupFramebuffer full path split in ns (nested in su_us[3]): 0 FindDepthbuffer(draw-to-depth check)+FindFramebuffer/create, 1 CommitFramebufferDirtyPages, 2 FindDepthbuffer/create for zbuf, 3 GL calls (bind, depth attach, draw buffers). fbAtt: 0 depth attaches done, 1 depth attaches skipped, 2 glDrawBuffers done, 3 glDrawBuffers skipped.
 inline std::atomic<uint64_t> fbPhNs[4], fbAtt[4];
+// v120 (counters only): fbBindNs 0 glBindFramebuffer, 1 glFramebufferRenderbuffer, 2 glDrawBuffers (ns, in SetupFramebuffer full path); fbBindN 0 binds to the FBO already bound with the GL framebuffer state valid, 1 binds to the same FBO handle but GL state flagged not valid, 2 binds to a different FBO. texUpNs/N/Px: glTexSubImage2D calls in the dirty page upload (ns, count, texels); CPU swizzle = tx_us[2] minus this.
+inline std::atomic<uint64_t> fbBindNs[3], fbBindN[3], texUp[3];
+// v120: which CPU core the GS thread ran on, one sample per SubmitWriteBufferImpl call (cpu0-7). On this SoC cpu0-5 are slow cores, cpu6-7 are the two fast ones.
+inline std::atomic<uint64_t> gsCpu[8];
 inline std::atomic<bool> boundedWait{true};
 inline std::atomic<uint64_t> yields{0};
 inline std::atomic<uint64_t> audioIn{0}, audioOut{0}, audioDrop{0};
 inline void Reset() {
  shaderUs=0; shaderCount=0; flushUs=0; flushCount=0; gsMaxUs=0; gsCalls=0; yields=0; audioIn=0; audioOut=0; audioDrop=0; eeNs=0; vblanks=0; gsUs=0; waitUs=0; flips=0; dirtyFlips=0; presents=0;
- for(auto& a:flushSiteUs)a=0; for(auto& a:flushSiteN)a=0; for(auto& a:flushCause)a=0; for(auto& a:xferUs)a=0; for(auto& a:xferN)a=0; ctxUs=0; ctxN=0; for(auto& a:setupUs)a=0; for(auto& a:setupN)a=0; fbSkip=0; for(auto& a:texUs)a=0; for(auto& a:texN)a=0; txNeg=0; for(auto& a:dpUs)a=0; for(auto& a:dpN)a=0; uboUp=0; uboSkip=0; for(auto& a:fbMissN)a=0; for(auto& a:fbMissUs)a=0; for(auto& a:gsNs)a=0; for(auto& a:fbPhNs)a=0; for(auto& a:fbAtt)a=0; for(auto& a:mergeN)a=0;
+ for(auto& a:flushSiteUs)a=0; for(auto& a:flushSiteN)a=0; for(auto& a:flushCause)a=0; for(auto& a:xferUs)a=0; for(auto& a:xferN)a=0; ctxUs=0; ctxN=0; for(auto& a:setupUs)a=0; for(auto& a:setupN)a=0; fbSkip=0; for(auto& a:texUs)a=0; for(auto& a:texN)a=0; txNeg=0; for(auto& a:dpUs)a=0; for(auto& a:dpN)a=0; uboUp=0; uboSkip=0; for(auto& a:fbMissN)a=0; for(auto& a:fbMissUs)a=0; for(auto& a:gsNs)a=0; for(auto& a:fbPhNs)a=0; for(auto& a:fbAtt)a=0; for(auto& a:fbBindNs)a=0; for(auto& a:fbBindN)a=0; for(auto& a:texUp)a=0; for(auto& a:gsCpu)a=0; for(auto& a:mergeN)a=0;
 }
 }
