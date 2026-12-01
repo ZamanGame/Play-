@@ -1931,27 +1931,10 @@ void CGSH_OpenGL::DoRenderPass()
 	glBindBufferBase(GL_UNIFORM_BUFFER, 1, m_fragmentParamsBuffer);
 
 	glBindBuffer(GL_ARRAY_BUFFER, m_primBuffer);
-	//Ring buffer: write each draw's vertices into fresh space, orphan only when the ring wraps (one glBufferData per ~65k vertices instead of one per draw)
+	//The vertex ring buffer (0.47.33) made glBufferSubData cost 600-800 us per draw on Mali-G57, so the per-draw orphaning upload is back
 	size_t zgVtxBytes = sizeof(PRIM_VERTEX) * m_vertexBuffer.size();
 	GLint zgFirstVertex = 0;
-	if(zgVtxBytes <= PRIM_RING_BYTES)
-	{
-		if(!m_primRingReady || m_primRingOffset + zgVtxBytes > PRIM_RING_BYTES)
-		{
-			glBufferData(GL_ARRAY_BUFFER, PRIM_RING_BYTES, nullptr, GL_STREAM_DRAW);
-			m_primRingReady = true;
-			m_primRingOffset = 0;
-			ZamanPhase::ringWrap.fetch_add(1, std::memory_order_relaxed);
-		}
-		glBufferSubData(GL_ARRAY_BUFFER, m_primRingOffset, zgVtxBytes, m_vertexBuffer.data());
-		zgFirstVertex = static_cast<GLint>(m_primRingOffset / sizeof(PRIM_VERTEX));
-		m_primRingOffset += zgVtxBytes;
-	}
-	else
-	{
-		glBufferData(GL_ARRAY_BUFFER, zgVtxBytes, m_vertexBuffer.data(), GL_STREAM_DRAW);
-		m_primRingReady = false;
-	}
+	glBufferData(GL_ARRAY_BUFFER, zgVtxBytes, m_vertexBuffer.data(), GL_STREAM_DRAW);
 
 	glBindVertexArray(m_primVertexArray);
 
