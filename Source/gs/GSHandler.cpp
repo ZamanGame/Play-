@@ -2205,18 +2205,32 @@ void CGSHandler::ProcessSingleFrame()
  assert(!m_gsThreaded);
  assert(!m_flipped);
  uint64_t wait = 0, work = 0;
+ const auto deadline = ZamanPhase::Clock::now() + std::chrono::milliseconds(100);
  while(!m_flipped)
  {
   auto t = ZamanPhase::Clock::now();
-  m_mailBox.WaitForCall();
+  m_mailBox.WaitForCall(10);
   wait += ZamanPhase::Us(ZamanPhase::Clock::now() - t);
   t = ZamanPhase::Clock::now();
-  while(m_mailBox.IsPending() && !m_flipped) m_mailBox.ReceiveCall();
+  while(m_mailBox.IsPending() && !m_flipped) {
+   auto c=ZamanPhase::Clock::now(); m_mailBox.ReceiveCall();
+   auto cu=ZamanPhase::Us(ZamanPhase::Clock::now()-c);
+   ZamanPhase::gsCalls.fetch_add(1,std::memory_order_relaxed);
+   auto mx=ZamanPhase::gsMaxUs.load(std::memory_order_relaxed);
+   if(cu>mx) ZamanPhase::gsMaxUs.store(cu,std::memory_order_relaxed);
+   if(ZamanPhase::boundedWait.load(std::memory_order_relaxed) && ZamanPhase::Clock::now() >= deadline) break;
+  }
   work += ZamanPhase::Us(ZamanPhase::Clock::now() - t);
+  // Yield only between mailbox commands, never interrupt a GS command or fake a flip.
+  // A future retro_run continues pumping the same queue. VM keeps running.
+  if(!m_flipped && ZamanPhase::boundedWait.load(std::memory_order_relaxed) && ZamanPhase::Clock::now() >= deadline) {
+   ZamanPhase::yields.fetch_add(1,std::memory_order_relaxed);
+   break;
+  }
  }
  ZamanPhase::waitUs.fetch_add(wait, std::memory_order_relaxed);
  ZamanPhase::gsUs.fetch_add(work, std::memory_order_relaxed);
- ZamanPhase::flips.fetch_add(1, std::memory_order_relaxed);
+ if(m_flipped) ZamanPhase::flips.fetch_add(1, std::memory_order_relaxed);
  m_flipped = false;
 }
 

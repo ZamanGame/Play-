@@ -52,6 +52,7 @@ static std::vector<struct retro_variable> m_vars =
         {"play_bilinear_filtering", "Force Bilinear Filtering; false|true"},
         {"play_ee_speed", "EE Speed (Zaman); Auto|100%|85%|70%|55%|40%"},
         {"play_audio_queue", "Audio Buffer (Zaman); enabled|disabled"},
+        {"play_bounded_wait", "Bounded GS Wait (Zaman); enabled|disabled"},
         {NULL, NULL},
 };
 
@@ -459,6 +460,7 @@ void updateVars()
 			break;
 			}
 
+            if(i == 5) ZamanPhase::boundedWait.store(std::string(var.value) != "disabled");
             if(i == 4 && m_virtualMachine && m_virtualMachine->GetSoundHandler())
                 static_cast<CSH_LibreAudio*>(m_virtualMachine->GetSoundHandler())->SetQueueEnabled(std::string(var.value) != "disabled");
 			if(videoUpdate)
@@ -485,16 +487,17 @@ void checkVarsUpdates()
 	g_varsFirst = false;
 }
 
+static auto g_phaseLast = ZamanPhase::Clock::now();
+static uint64_t g_phaseRuns=0, g_phaseTotal=0;
 static void zamanPhaseLog(uint64_t runUs)
 {
- static auto last = ZamanPhase::Clock::now();
- static uint64_t runs = 0, total = 0;
+ auto& last=g_phaseLast; auto& runs=g_phaseRuns; auto& total=g_phaseTotal;
  ++runs; total += runUs;
  auto now = ZamanPhase::Clock::now();
  auto wall = ZamanPhase::Us(now - last);
  if(wall < 5000000) return;
  // EE is on another thread and overlaps GS/wait. Do not sum these columns.
- zamanLog("phase_v1 wall_us=%llu runs=%llu run_us=%llu ee_vu_us=%llu gs_us=%llu wait_us=%llu vblank=%llu flips=%llu dirty=%llu present=%llu ain=%llu aout=%llu adrop=%llu",
+ zamanLog("phase_v1 wall_us=%llu runs=%llu run_us=%llu ee_vu_us=%llu gs_us=%llu wait_us=%llu vblank=%llu flips=%llu dirty=%llu present=%llu ain=%llu aout=%llu adrop=%llu yields=%llu gs_max_us=%llu gs_calls=%llu shader_us=%llu shaders=%llu flush_us=%llu flushes=%llu",
   (unsigned long long)wall, (unsigned long long)runs, (unsigned long long)total,
   (unsigned long long)(ZamanPhase::eeNs.exchange(0) / 1000),
   (unsigned long long)ZamanPhase::gsUs.exchange(0),
@@ -505,7 +508,14 @@ static void zamanPhaseLog(uint64_t runUs)
   (unsigned long long)ZamanPhase::presents.exchange(0),
   (unsigned long long)ZamanPhase::audioIn.exchange(0),
   (unsigned long long)ZamanPhase::audioOut.exchange(0),
-  (unsigned long long)ZamanPhase::audioDrop.exchange(0));
+  (unsigned long long)ZamanPhase::audioDrop.exchange(0),
+  (unsigned long long)ZamanPhase::yields.exchange(0),
+  (unsigned long long)ZamanPhase::gsMaxUs.exchange(0),
+  (unsigned long long)ZamanPhase::gsCalls.exchange(0),
+  (unsigned long long)ZamanPhase::shaderUs.exchange(0),
+  (unsigned long long)ZamanPhase::shaderCount.exchange(0),
+  (unsigned long long)ZamanPhase::flushUs.exchange(0),
+  (unsigned long long)ZamanPhase::flushCount.exchange(0));
  runs=0; total=0; last=now;
 }
 void retro_run()
@@ -640,7 +650,7 @@ bool retro_load_game_special(unsigned game_type, const struct retro_game_info* i
 
 void retro_init()
 {
- ZamanPhase::Reset(); g_varsFirst=true; g_eeLevel=0; g_eeAuto=false; resetAutoEe();
+ ZamanPhase::Reset(); g_phaseLast=ZamanPhase::Clock::now(); g_phaseRuns=0; g_phaseTotal=0; g_varsFirst=true; g_eeLevel=0; g_eeAuto=false; resetAutoEe();
 #ifdef __ANDROID__
 	Framework::PathUtils::SetFilesDirPath(getenv("EXTERNAL_STORAGE"));
 #endif

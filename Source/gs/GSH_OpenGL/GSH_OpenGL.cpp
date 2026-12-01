@@ -1,3 +1,4 @@
+#include "../../ZamanPhase.h"
 #include <stdio.h>
 #include <assert.h>
 #include <cstring>
@@ -1709,6 +1710,7 @@ void CGSH_OpenGL::Prim_Sprite()
 void CGSH_OpenGL::FlushVertexBuffer()
 {
 	if(m_vertexBuffer.empty()) return;
+ ZamanPhase::Timer zgFlushTimer(ZamanPhase::flushUs,ZamanPhase::flushCount);
 
 	assert(m_renderState.isValid == true);
 

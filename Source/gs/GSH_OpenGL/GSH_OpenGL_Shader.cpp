@@ -1,3 +1,4 @@
+#include "../../ZamanPhase.h"
 #include "GSH_OpenGL.h"
 #include <assert.h>
 #include <sstream>
@@ -56,6 +57,7 @@ static const char* s_orFunction =
 
 Framework::OpenGl::ProgramPtr CGSH_OpenGL::GenerateShader(const SHADERCAPS& caps)
 {
+ ZamanPhase::Timer zgTimer(ZamanPhase::shaderUs,ZamanPhase::shaderCount);
 	auto vertexShader = GenerateVertexShader(caps);
 	auto fragmentShader = GenerateFragmentShader(caps);
 
@@ -652,6 +654,7 @@ std::string CGSH_OpenGL::GenerateAlphaBlendSection(ALPHABLEND_ABD factorA, ALPHA
 
 Framework::OpenGl::ProgramPtr CGSH_OpenGL::GeneratePresentProgram()
 {
+ ZamanPhase::Timer zgTimer(ZamanPhase::shaderUs,ZamanPhase::shaderCount);
 	Framework::OpenGl::CShader vertexShader(GL_VERTEX_SHADER);
 	Framework::OpenGl::CShader pixelShader(GL_FRAGMENT_SHADER);
 
@@ -708,6 +711,7 @@ Framework::OpenGl::ProgramPtr CGSH_OpenGL::GeneratePresentProgram()
 
 Framework::OpenGl::ProgramPtr CGSH_OpenGL::GenerateCopyToFbProgram()
 {
+ ZamanPhase::Timer zgTimer(ZamanPhase::shaderUs,ZamanPhase::shaderCount);
 	Framework::OpenGl::CShader vertexShader(GL_VERTEX_SHADER);
 	Framework::OpenGl::CShader pixelShader(GL_FRAGMENT_SHADER);
 
