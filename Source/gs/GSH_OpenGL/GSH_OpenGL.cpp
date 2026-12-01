@@ -107,6 +107,8 @@ void CGSH_OpenGL::ReleaseImpl()
 	m_primVertexArray.Reset();
 	m_vertexParamsBuffer.Reset();
 	m_vertexParamsUploaded = false;
+	m_primRingReady = false;
+	m_primRingOffset = 0;
 	m_fragmentParamsUploaded = false;
 	m_fragmentParamsBuffer.Reset();
 }
@@ -310,6 +312,8 @@ void CGSH_OpenGL::InitializeRC()
 	m_primVertexArray = GeneratePrimVertexArray();
 
 	m_vertexParamsUploaded = false;
+	m_primRingReady = false;
+	m_primRingOffset = 0;
 	m_fragmentParamsUploaded = false;
 	m_vertexParamsBuffer = GenerateUniformBlockBuffer(sizeof(VERTEXPARAMS));
 	m_fragmentParamsBuffer = GenerateUniformBlockBuffer(sizeof(FRAGMENTPARAMS));
@@ -1913,7 +1917,27 @@ void CGSH_OpenGL::DoRenderPass()
 	glBindBufferBase(GL_UNIFORM_BUFFER, 1, m_fragmentParamsBuffer);
 
 	glBindBuffer(GL_ARRAY_BUFFER, m_primBuffer);
-	glBufferData(GL_ARRAY_BUFFER, sizeof(PRIM_VERTEX) * m_vertexBuffer.size(), m_vertexBuffer.data(), GL_STREAM_DRAW);
+	//Ring buffer: write each draw's vertices into fresh space, orphan only when the ring wraps (one glBufferData per ~65k vertices instead of one per draw)
+	size_t zgVtxBytes = sizeof(PRIM_VERTEX) * m_vertexBuffer.size();
+	GLint zgFirstVertex = 0;
+	if(zgVtxBytes <= PRIM_RING_BYTES)
+	{
+		if(!m_primRingReady || m_primRingOffset + zgVtxBytes > PRIM_RING_BYTES)
+		{
+			glBufferData(GL_ARRAY_BUFFER, PRIM_RING_BYTES, nullptr, GL_STREAM_DRAW);
+			m_primRingReady = true;
+			m_primRingOffset = 0;
+			ZamanPhase::ringWrap.fetch_add(1, std::memory_order_relaxed);
+		}
+		glBufferSubData(GL_ARRAY_BUFFER, m_primRingOffset, zgVtxBytes, m_vertexBuffer.data());
+		zgFirstVertex = static_cast<GLint>(m_primRingOffset / sizeof(PRIM_VERTEX));
+		m_primRingOffset += zgVtxBytes;
+	}
+	else
+	{
+		glBufferData(GL_ARRAY_BUFFER, zgVtxBytes, m_vertexBuffer.data(), GL_STREAM_DRAW);
+		m_primRingReady = false;
+	}
 
 	glBindVertexArray(m_primVertexArray);
 
@@ -1939,7 +1963,7 @@ void CGSH_OpenGL::DoRenderPass()
 	}
 
 	zgDpLap(3);
-	glDrawArrays(primitiveMode, 0, m_vertexBuffer.size());
+	glDrawArrays(primitiveMode, zgFirstVertex, m_vertexBuffer.size());
 	zgDpLap(4);
 
 	m_drawCallCount++;
@@ -2032,7 +2056,11 @@ void CGSH_OpenGL::CopyToFb(
 
 void CGSH_OpenGL::WriteRegisterImpl(uint8 nRegister, uint64 nData)
 {
-	CGSHandler::WriteRegisterImpl(nRegister, nData);
+	ZamanPhase::Timer zgWrT(ZamanPhase::kickUs[0], ZamanPhase::kickN[0]);
+	{
+		ZamanPhase::Timer zgBaseT(ZamanPhase::kickUs[4], ZamanPhase::kickN[4]);
+		CGSHandler::WriteRegisterImpl(nRegister, nData);
+	}
 
 	switch(nRegister)
 	{
@@ -2080,6 +2108,7 @@ void CGSH_OpenGL::ProcessPrim(uint64 value)
 
 void CGSH_OpenGL::VertexKick(uint8 nRegister, uint64 nValue)
 {
+	ZamanPhase::Timer zgVkT(ZamanPhase::kickUs[1], ZamanPhase::kickN[1]);
 	if(m_pendingPrim)
 	{
 		m_pendingPrim = false;
@@ -2127,6 +2156,8 @@ void CGSH_OpenGL::VertexKick(uint8 nRegister, uint64 nValue)
 		{
 			// Fast skip if nothing relevant changed since last draw
 			bool needCtx = true;
+			{
+			ZamanPhase::Timer zgCmpT(ZamanPhase::kickUs[2], ZamanPhase::kickN[2]);
 			if(m_renderState.isValid && m_renderState.isTextureStateValid && m_renderState.isFramebufferStateValid)
 			{
 				uint64 primReg = m_PrimitiveMode;
@@ -2157,9 +2188,12 @@ void CGSH_OpenGL::VertexKick(uint8 nRegister, uint64 nValue)
 					needCtx = false; // fully same state; skip call
 				}
 			}
+			}
 			if(needCtx) SetRenderingContext(m_PrimitiveMode);
 		}
 
+		{
+		ZamanPhase::Timer zgPrimT(ZamanPhase::kickUs[3], ZamanPhase::kickN[3]);
 		switch(m_primitiveType)
 		{
 		case PRIM_POINT:
@@ -2194,6 +2228,7 @@ void CGSH_OpenGL::VertexKick(uint8 nRegister, uint64 nValue)
 			if(nDrawingKick) Prim_Sprite();
 			m_nVtxCount = 2;
 			break;
+		}
 		}
 
 		if(nDrawingKick && m_drawingToDepth)

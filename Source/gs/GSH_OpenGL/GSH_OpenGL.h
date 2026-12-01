@@ -434,6 +434,9 @@ private:
 	DepthbufferList m_depthbuffers;
 
 	Framework::OpenGl::CBuffer m_primBuffer;
+	enum { PRIM_RING_BYTES = 2 * 1024 * 1024 };
+	size_t m_primRingOffset = 0;
+	bool m_primRingReady = false;
 	Framework::OpenGl::CVertexArray m_primVertexArray;
 
 	VERTEX m_VtxBuffer[3];

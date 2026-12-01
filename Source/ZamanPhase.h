@@ -22,11 +22,13 @@ inline std::atomic<uint64_t> texUs[4], texN[4], txNeg{0};
 inline std::atomic<uint64_t> dpUs[5], dpN[5], uboUp{0}, uboSkip{0};
 // v115 SetupFramebuffer miss reasons (first failing condition): 0 no cache, 1 render state invalid, 2 GL framebuffer bit cleared, 3 base/width/psm/zbuf changed, 4 dirty pages. Counts and microseconds of the full path.
 inline std::atomic<uint64_t> fbMissN[5], fbMissUs[5];
+// v116 register-write path split (nested): 0 WriteRegisterImpl total (all registers, includes everything below plus flush/ctx), 1 VertexKick total, 2 fast-skip state compare, 3 Prim_* vertex assembly switch, 4 base CGSHandler::WriteRegisterImpl. ringWrap = vertex ring buffer orphan count.
+inline std::atomic<uint64_t> kickUs[5], kickN[5], ringWrap{0};
 inline std::atomic<bool> boundedWait{true};
 inline std::atomic<uint64_t> yields{0};
 inline std::atomic<uint64_t> audioIn{0}, audioOut{0}, audioDrop{0};
 inline void Reset() {
  shaderUs=0; shaderCount=0; flushUs=0; flushCount=0; gsMaxUs=0; gsCalls=0; yields=0; audioIn=0; audioOut=0; audioDrop=0; eeNs=0; vblanks=0; gsUs=0; waitUs=0; flips=0; dirtyFlips=0; presents=0;
- for(auto& a:flushSiteUs)a=0; for(auto& a:flushSiteN)a=0; for(auto& a:flushCause)a=0; for(auto& a:xferUs)a=0; for(auto& a:xferN)a=0; ctxUs=0; ctxN=0; for(auto& a:setupUs)a=0; for(auto& a:setupN)a=0; fbSkip=0; for(auto& a:texUs)a=0; for(auto& a:texN)a=0; txNeg=0; for(auto& a:dpUs)a=0; for(auto& a:dpN)a=0; uboUp=0; uboSkip=0; for(auto& a:fbMissN)a=0; for(auto& a:fbMissUs)a=0;
+ for(auto& a:flushSiteUs)a=0; for(auto& a:flushSiteN)a=0; for(auto& a:flushCause)a=0; for(auto& a:xferUs)a=0; for(auto& a:xferN)a=0; ctxUs=0; ctxN=0; for(auto& a:setupUs)a=0; for(auto& a:setupN)a=0; fbSkip=0; for(auto& a:texUs)a=0; for(auto& a:texN)a=0; txNeg=0; for(auto& a:dpUs)a=0; for(auto& a:dpN)a=0; uboUp=0; uboSkip=0; for(auto& a:fbMissN)a=0; for(auto& a:fbMissUs)a=0; for(auto& a:kickUs)a=0; for(auto& a:kickN)a=0; ringWrap=0;
 }
 }
