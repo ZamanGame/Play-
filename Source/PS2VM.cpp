@@ -1,3 +1,4 @@
+#include "ZamanPhase.h"
 #include <cstdio>
 #include <exception>
 #include <memory>
@@ -715,6 +716,7 @@ void CPS2VM::DestroySoundHandlerImpl()
 
 void CPS2VM::UpdateEe()
 {
+ const auto zgEeStart = ZamanPhase::Clock::now();
 #ifdef PROFILE
 	CProfilerZone profilerZone(m_eeProfilerZone);
 #endif
@@ -743,6 +745,11 @@ void CPS2VM::UpdateEe()
 		if(m_ee->m_EE.m_executor->MustBreak()) break;
 #endif
 	}
+ // Publish once per batch to avoid an atomic operation on every EE slice.
+ static thread_local uint64_t zgEeNs = 0;
+ static thread_local unsigned zgEeCount = 0;
+ zgEeNs += std::chrono::duration_cast<std::chrono::nanoseconds>(ZamanPhase::Clock::now() - zgEeStart).count();
+ if(++zgEeCount == 256) { ZamanPhase::eeNs.fetch_add(zgEeNs, std::memory_order_relaxed); zgEeNs=0; zgEeCount=0; }
 }
 
 void CPS2VM::UpdateIop()
@@ -945,6 +952,7 @@ void CPS2VM::EmuThread()
 					if(m_inVblank)
 					{
 						m_vblankTicks += m_vblankTicksTotal;
+						ZamanPhase::vblanks.fetch_add(1, std::memory_order_relaxed);
 						m_ee->NotifyVBlankStart();
 						m_iop->NotifyVBlankStart();
 

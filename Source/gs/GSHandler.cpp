@@ -1,3 +1,4 @@
+#include "../ZamanPhase.h"
 #include <stdio.h>
 #include <string.h>
 #include <functional>
@@ -569,6 +570,7 @@ void CGSHandler::Flip(uint32 flags)
 	    [this, displayInfo = GetCurrentDisplayInfo(), force]() {
 		    if(force || m_regsDirty)
 		    {
+                ZamanPhase::dirtyFlips.fetch_add(1, std::memory_order_relaxed);
 			    FlipImpl(displayInfo);
 		    }
 		    m_regsDirty = false;
@@ -2200,17 +2202,22 @@ void CGSHandler::SendGSCall(CMailBox::FunctionType&& function)
 
 void CGSHandler::ProcessSingleFrame()
 {
-	assert(!m_gsThreaded);
-	assert(!m_flipped);
-	while(!m_flipped)
-	{
-		m_mailBox.WaitForCall();
-		while(m_mailBox.IsPending() && !m_flipped)
-		{
-			m_mailBox.ReceiveCall();
-		}
-	}
-	m_flipped = false;
+ assert(!m_gsThreaded);
+ assert(!m_flipped);
+ uint64_t wait = 0, work = 0;
+ while(!m_flipped)
+ {
+  auto t = ZamanPhase::Clock::now();
+  m_mailBox.WaitForCall();
+  wait += ZamanPhase::Us(ZamanPhase::Clock::now() - t);
+  t = ZamanPhase::Clock::now();
+  while(m_mailBox.IsPending() && !m_flipped) m_mailBox.ReceiveCall();
+  work += ZamanPhase::Us(ZamanPhase::Clock::now() - t);
+ }
+ ZamanPhase::waitUs.fetch_add(wait, std::memory_order_relaxed);
+ ZamanPhase::gsUs.fetch_add(work, std::memory_order_relaxed);
+ ZamanPhase::flips.fetch_add(1, std::memory_order_relaxed);
+ m_flipped = false;
 }
 
 Framework::CBitmap CGSHandler::GetScreenshot()

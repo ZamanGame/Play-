@@ -1,3 +1,4 @@
+#include "../ZamanPhase.h"
 #include "ext/libretro.h"
 
 #include "Log.h"
@@ -344,13 +345,13 @@ void retro_cheat_set(unsigned index, bool enabled, const char* code)
 // ---- Zaman patch: EE speed scale, manual or automatic (lowers emulated EE cycles per frame when the host cannot keep up) ----
 static const uint32 g_eeLevels[] = {100, 85, 70, 55, 40};
 static int g_eeLevel = 0;          // index in g_eeLevels
-static bool g_eeAuto = true;
+static bool g_eeAuto = false;
 static retro_log_printf_t g_logCb = nullptr;
 extern "C" int zaman_ee_scale_pct() { return static_cast<int>(g_eeLevels[g_eeLevel]); }
 
 static void zamanLog(const char* fmt, ...)
 {
-	char buf[256];
+	char buf[640];
 	va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof(buf), fmt, ap); va_end(ap);
 	if(g_logCb) g_logCb(RETRO_LOG_INFO, "[zaman] %s\n", buf);
 }
@@ -366,11 +367,15 @@ static void applyEeLevel(int level, const char* why)
 }
 
 // called once per retro_run with the wall time that retro_run took
+static double g_autoSum = 0;
+static int g_autoN = 0, g_autoCalm = 0;
+static auto g_autoStart = std::chrono::steady_clock::now();
+static void resetAutoEe() { g_autoSum=0; g_autoN=0; g_autoCalm=0; g_autoStart=std::chrono::steady_clock::now(); }
 static void zamanAutoEe(double ms)
 {
-	if(!g_eeAuto || !m_virtualMachine) return;
-	static double sum = 0; static int n = 0; static int calm = 0; static int warm = 0;
-	if(warm < 900) { warm++; return; }            // first ~15 s are shader/JIT warm-up, not judged
+ if(!g_eeAuto || !m_virtualMachine) return;
+ auto& sum=g_autoSum; auto& n=g_autoN; auto& calm=g_autoCalm;
+	if(std::chrono::steady_clock::now() - g_autoStart < std::chrono::seconds(15)) return; // wall time, not a frame-count guess
 	sum += ms; n++;
 	if(n < 120) return;
 	double avg = sum / n; sum = 0; n = 0;
@@ -442,7 +447,7 @@ void updateVars()
 			case 3:
 			{
 				std::string val(var.value);
-				if(val == "Auto") { g_eeAuto = true; }
+				if(val == "Auto") { if(!g_eeAuto) resetAutoEe(); g_eeAuto = true; }
 				else
 				{
 					g_eeAuto = false;
@@ -463,9 +468,10 @@ void updateVars()
 	}
 }
 
+static bool g_varsFirst = true;
 void checkVarsUpdates()
 {
-	static bool updates = true;
+	bool updates = g_varsFirst;
 	if(!updates)
 		g_environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updates);
 
@@ -473,9 +479,29 @@ void checkVarsUpdates()
 	{
 		updateVars();
 	}
-	updates = false;
+	g_varsFirst = false;
 }
 
+static void zamanPhaseLog(uint64_t runUs)
+{
+ static auto last = ZamanPhase::Clock::now();
+ static uint64_t runs = 0, total = 0;
+ ++runs; total += runUs;
+ auto now = ZamanPhase::Clock::now();
+ auto wall = ZamanPhase::Us(now - last);
+ if(wall < 5000000) return;
+ // EE is on another thread and overlaps GS/wait. Do not sum these columns.
+ zamanLog("phase_v1 wall_us=%llu runs=%llu run_us=%llu ee_vu_us=%llu gs_us=%llu wait_us=%llu vblank=%llu flips=%llu dirty=%llu present=%llu",
+  (unsigned long long)wall, (unsigned long long)runs, (unsigned long long)total,
+  (unsigned long long)(ZamanPhase::eeNs.exchange(0) / 1000),
+  (unsigned long long)ZamanPhase::gsUs.exchange(0),
+  (unsigned long long)ZamanPhase::waitUs.exchange(0),
+  (unsigned long long)ZamanPhase::vblanks.exchange(0),
+  (unsigned long long)ZamanPhase::flips.exchange(0),
+  (unsigned long long)ZamanPhase::dirtyFlips.exchange(0),
+  (unsigned long long)ZamanPhase::presents.exchange(0));
+ runs=0; total=0; last=now;
+}
 void retro_run()
 {
 	// CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
@@ -517,6 +543,7 @@ void retro_run()
 			m_virtualMachine->GetGSHandler()->ProcessSingleFrame();
 	}
 	zamanAutoEe(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - zamanT0).count());
+ zamanPhaseLog(ZamanPhase::Us(ZamanPhase::Clock::now() - zamanT0));
 }
 
 void retro_reset(void)
@@ -607,6 +634,7 @@ bool retro_load_game_special(unsigned game_type, const struct retro_game_info* i
 
 void retro_init()
 {
+ ZamanPhase::Reset(); g_varsFirst=true; g_eeLevel=0; g_eeAuto=false; resetAutoEe();
 #ifdef __ANDROID__
 	Framework::PathUtils::SetFilesDirPath(getenv("EXTERNAL_STORAGE"));
 #endif

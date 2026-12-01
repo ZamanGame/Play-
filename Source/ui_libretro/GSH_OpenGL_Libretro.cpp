@@ -1,3 +1,4 @@
+#include "../ZamanPhase.h"
 #include "GSH_OpenGL_Libretro.h"
 #include "ext/libretro.h"
 #include "Log.h"
@@ -112,5 +113,8 @@ void CGSH_OpenGL_Libretro::PresentBackbuffer()
 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
 
 	if(g_video_cb)
+    {
+        ZamanPhase::presents.fetch_add(1, std::memory_order_relaxed);
 		g_video_cb(RETRO_HW_FRAME_BUFFER_VALID, GetCrtWidth() * g_res_factor, GetCrtHeight() * g_res_factor, 0);
+    }
 }
