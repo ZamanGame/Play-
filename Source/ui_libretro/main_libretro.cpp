@@ -51,6 +51,7 @@ static std::vector<struct retro_variable> m_vars =
         {"play_presentation_mode", "Presentation Mode; Fit Screen|Fill Screen|Original Size"},
         {"play_bilinear_filtering", "Force Bilinear Filtering; false|true"},
         {"play_ee_speed", "EE Speed (Zaman); Auto|100%|85%|70%|55%|40%"},
+        {"play_audio_queue", "Audio Buffer (Zaman); enabled|disabled"},
         {NULL, NULL},
 };
 
@@ -458,6 +459,8 @@ void updateVars()
 			break;
 			}
 
+            if(i == 4 && m_virtualMachine && m_virtualMachine->GetSoundHandler())
+                static_cast<CSH_LibreAudio*>(m_virtualMachine->GetSoundHandler())->SetQueueEnabled(std::string(var.value) != "disabled");
 			if(videoUpdate)
 			{
 				if(m_virtualMachine)
@@ -491,7 +494,7 @@ static void zamanPhaseLog(uint64_t runUs)
  auto wall = ZamanPhase::Us(now - last);
  if(wall < 5000000) return;
  // EE is on another thread and overlaps GS/wait. Do not sum these columns.
- zamanLog("phase_v1 wall_us=%llu runs=%llu run_us=%llu ee_vu_us=%llu gs_us=%llu wait_us=%llu vblank=%llu flips=%llu dirty=%llu present=%llu",
+ zamanLog("phase_v1 wall_us=%llu runs=%llu run_us=%llu ee_vu_us=%llu gs_us=%llu wait_us=%llu vblank=%llu flips=%llu dirty=%llu present=%llu ain=%llu aout=%llu adrop=%llu",
   (unsigned long long)wall, (unsigned long long)runs, (unsigned long long)total,
   (unsigned long long)(ZamanPhase::eeNs.exchange(0) / 1000),
   (unsigned long long)ZamanPhase::gsUs.exchange(0),
@@ -499,7 +502,10 @@ static void zamanPhaseLog(uint64_t runUs)
   (unsigned long long)ZamanPhase::vblanks.exchange(0),
   (unsigned long long)ZamanPhase::flips.exchange(0),
   (unsigned long long)ZamanPhase::dirtyFlips.exchange(0),
-  (unsigned long long)ZamanPhase::presents.exchange(0));
+  (unsigned long long)ZamanPhase::presents.exchange(0),
+  (unsigned long long)ZamanPhase::audioIn.exchange(0),
+  (unsigned long long)ZamanPhase::audioOut.exchange(0),
+  (unsigned long long)ZamanPhase::audioDrop.exchange(0));
  runs=0; total=0; last=now;
 }
 void retro_run()

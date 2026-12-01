@@ -19,8 +19,10 @@ public:
 	void RecycleBuffers() override;
 
 	void ProcessBuffer();
+ void SetQueueEnabled(bool);
 
 private:
 	std::vector<int16> m_buffer;
+ bool m_queueEnabled = true;
 	std::mutex m_buffer_lock;
 };
