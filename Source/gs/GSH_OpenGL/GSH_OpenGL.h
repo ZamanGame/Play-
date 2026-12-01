@@ -444,6 +444,13 @@ private:
 	PRMODE m_PrimitiveMode;
 	unsigned int m_primitiveType;
 	bool m_drawingToDepth = false;
+	//Last framebuffer/depth lookup done by SetupFramebuffer: lets a later call skip the lookup and the GL attach when only masks/test changed
+	struct FBSETUPCACHE
+	{
+		bool valid = false;
+		uint32 frameBase = 0, frameWidth = 0, framePsm = 0, zbufBase = 0;
+		FramebufferPtr framebuffer;
+	} m_fbSetupCache;
 
 	static const GLenum g_nativeClampModes[CGSHandler::CLAMP_MODE_MAX];
 	static const unsigned int g_shaderClampModes[CGSHandler::CLAMP_MODE_MAX];

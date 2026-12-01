@@ -497,7 +497,7 @@ static void zamanPhaseLog(uint64_t runUs)
  auto wall = ZamanPhase::Us(now - last);
  if(wall < 5000000) return;
  // EE is on another thread and overlaps GS/wait. Do not sum these columns.
- char zgPh[1400];
+ char zgPh[1700];
  snprintf(zgPh,sizeof(zgPh),"phase_v1 wall_us=%llu runs=%llu run_us=%llu ee_vu_us=%llu gs_us=%llu wait_us=%llu vblank=%llu flips=%llu dirty=%llu present=%llu ain=%llu aout=%llu adrop=%llu yields=%llu gs_max_us=%llu gs_calls=%llu shader_us=%llu shaders=%llu flush_us=%llu flushes=%llu",
   (unsigned long long)wall, (unsigned long long)runs, (unsigned long long)total,
   (unsigned long long)(ZamanPhase::eeNs.exchange(0) / 1000),
@@ -520,6 +520,7 @@ static void zamanPhaseLog(uint64_t runUs)
  auto zgArr=[&](const char* k,std::atomic<uint64_t>* a,int n){ size_t l=strlen(zgPh); l+=snprintf(zgPh+l,sizeof(zgPh)-l," %s=",k); for(int i=0;i<n&&l<sizeof(zgPh);i++) l+=snprintf(zgPh+l,sizeof(zgPh)-l,i?",%llu":"%llu",(unsigned long long)a[i].exchange(0)); };
  zgArr("fs_n",ZamanPhase::flushSiteN,10); zgArr("fs_us",ZamanPhase::flushSiteUs,10); zgArr("cz_n",ZamanPhase::flushCause,8); zgArr("xf_n",ZamanPhase::xferN,4); zgArr("xf_us",ZamanPhase::xferUs,4);
  { size_t l=strlen(zgPh); snprintf(zgPh+l,sizeof(zgPh)-l," ctx_us=%llu ctx_n=%llu",(unsigned long long)ZamanPhase::ctxUs.exchange(0),(unsigned long long)ZamanPhase::ctxN.exchange(0)); }
+ zgArr("su_n",ZamanPhase::setupN,4); zgArr("su_us",ZamanPhase::setupUs,4); { size_t l=strlen(zgPh); snprintf(zgPh+l,sizeof(zgPh)-l," fb_skip=%llu",(unsigned long long)ZamanPhase::fbSkip.exchange(0)); }
  zamanLog("%s",zgPh);
  runs=0; total=0; last=now;
 }

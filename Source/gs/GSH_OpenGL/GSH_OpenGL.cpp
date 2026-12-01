@@ -116,6 +116,7 @@ void CGSH_OpenGL::ResetImpl()
 	PalCache_Flush();
 	m_framebuffers.clear();
 	m_depthbuffers.clear();
+	m_fbSetupCache = FBSETUPCACHE();
 	m_vertexBuffer.clear();
 	m_renderState.isValid = false;
 	m_validGlState = 0;
@@ -268,6 +269,7 @@ void CGSH_OpenGL::NotifyPreferencesChangedImpl()
 	PalCache_Flush();
 	m_framebuffers.clear();
 	m_depthbuffers.clear();
+	m_fbSetupCache = FBSETUPCACHE();
 	CGSHandler::NotifyPreferencesChangedImpl();
 }
 
@@ -541,6 +543,8 @@ Framework::OpenGl::ProgramPtr CGSH_OpenGL::GetShaderFromCaps(const SHADERCAPS& s
 void CGSH_OpenGL::SetRenderingContext(uint64 primReg)
 {
  ZamanPhase::Timer zgCtxTimer(ZamanPhase::ctxUs,ZamanPhase::ctxN);
+ auto zgT = ZamanPhase::Clock::now();
+ auto zgLap = [&](int i) { auto n = ZamanPhase::Clock::now(); ZamanPhase::setupUs[i].fetch_add(ZamanPhase::Us(n - zgT), std::memory_order_relaxed); ZamanPhase::setupN[i].fetch_add(1, std::memory_order_relaxed); zgT = n; };
 	auto prim = make_convertible<PRMODE>(primReg);
 
 	unsigned int context = prim.nContext;
@@ -598,6 +602,7 @@ void CGSH_OpenGL::SetRenderingContext(uint64 primReg)
 			auto offsetFast = make_convertible<XYOFFSET>(m_nReg[GS_REG_XYOFFSET_1 + context]);
 			m_nPrimOfsX = offsetFast.GetX();
 			m_nPrimOfsY = offsetFast.GetY();
+			zgLap(0);
 			return;
 		}
 	}
@@ -627,10 +632,12 @@ void CGSH_OpenGL::SetRenderingContext(uint64 primReg)
 		const bool zgC[8]={shaderChanged,primChanged,alphaChanged,testChanged,zbufChanged,framebufferRelatedChanged,textureChanged,fogColorChanged};
 		for(int i=0;i<8;i++) if(zgC[i]) ZamanPhase::flushCause[i].fetch_add(1,std::memory_order_relaxed);
 	}
+	zgLap(0);
 	if(needFlush)
 	{
 		FlushVertexBuffer(0);
 	}
+	zgT = ZamanPhase::Clock::now();
 
 	//--------------------------------------------------------
 	// Apply state changes (order kept similar to original when relevant)
@@ -667,17 +674,20 @@ void CGSH_OpenGL::SetRenderingContext(uint64 primReg)
 		CHECKGLERROR();
 	}
 
+	zgLap(1);
 	if(framebufferRelatedChanged)
 	{
 		SetupFramebuffer(frameReg, zbufReg, scissorReg, testReg);
 		CHECKGLERROR();
 	}
+	zgLap(3);
 
 	if(textureChanged)
 	{
 		SetupTexture(primReg, tex0Reg, tex1Reg, texAReg, clampReg);
 		CHECKGLERROR();
 	}
+	zgLap(2);
 
 	if(fogColorChanged)
 	{
@@ -1012,6 +1022,21 @@ void CGSH_OpenGL::SetupFramebuffer(uint64 frameReg, uint64 zbufReg, uint64 sciss
 	m_renderState.colorMaskA = a;
 	m_validGlState &= ~GLSTATE_COLORMASK;
 
+	//Skip the lookup and the GL attach when the same framebuffer and depth buffer are already bound and set up: same frame base/width/psm and zbuf base
+	//as the last full setup, the render state and the GL binding untouched since (anything that changes either clears isValid or the FRAMEBUFFER bit),
+	//and no dirty pages waiting to be committed into that framebuffer. Only the masks (frame mask, test, zbuf mask) or the scissor changed then.
+	FramebufferPtr framebuffer;
+	if(m_fbSetupCache.valid && m_renderState.isValid && m_renderState.isFramebufferStateValid &&
+	   (m_validGlState & GLSTATE_FRAMEBUFFER) != 0 &&
+	   m_fbSetupCache.frameBase == frame.GetBasePtr() && m_fbSetupCache.frameWidth == frame.GetWidth() &&
+	   m_fbSetupCache.framePsm == frame.nPsm && m_fbSetupCache.zbufBase == zbuf.GetBasePtr() &&
+	   !m_fbSetupCache.framebuffer->m_cachedArea.HasDirtyPages())
+	{
+		framebuffer = m_fbSetupCache.framebuffer;
+		ZamanPhase::fbSkip.fetch_add(1, std::memory_order_relaxed);
+	}
+	else
+	{
 	//Check if we're drawing into a buffer that's been used for depth before
 	{
 		auto zbufWrite = make_convertible<ZBUF>(frameReg);
@@ -1020,7 +1045,7 @@ void CGSH_OpenGL::SetupFramebuffer(uint64 frameReg, uint64 zbufReg, uint64 sciss
 	}
 
 	//Look for a framebuffer that matches the specified information
-	auto framebuffer = FindFramebuffer(frame);
+	framebuffer = FindFramebuffer(frame);
 	if(!framebuffer)
 	{
 		framebuffer = FramebufferPtr(new CFramebuffer(frame.GetBasePtr(), frame.GetWidth(), FRAMEBUFFER_HEIGHT, frame.nPsm, m_fbScale, m_multisampleEnabled));
@@ -1049,15 +1074,23 @@ void CGSH_OpenGL::SetupFramebuffer(uint64 frameReg, uint64 zbufReg, uint64 sciss
 	m_renderState.framebufferHandle = framebuffer->m_framebuffer;
 	m_validGlState |= GLSTATE_FRAMEBUFFER; //glBindFramebuffer used to set just above
 
-	//We assume that we will be drawing to this framebuffer and that we'll need
-	//to resolve samples at some point if multisampling is enabled
-	framebuffer->m_resolveNeeded = true;
-
 	{
 		GLenum drawBufferId = GL_COLOR_ATTACHMENT0;
 		glDrawBuffers(1, &drawBufferId);
 		CHECKGLERROR();
 	}
+
+	m_fbSetupCache.valid = true;
+	m_fbSetupCache.frameBase = frame.GetBasePtr();
+	m_fbSetupCache.frameWidth = frame.GetWidth();
+	m_fbSetupCache.framePsm = frame.nPsm;
+	m_fbSetupCache.zbufBase = zbuf.GetBasePtr();
+	m_fbSetupCache.framebuffer = framebuffer;
+	}
+
+	//We assume that we will be drawing to this framebuffer and that we'll need
+	//to resolve samples at some point if multisampling is enabled
+	framebuffer->m_resolveNeeded = true;
 
 	m_renderState.viewportWidth = framebuffer->m_width;
 	m_renderState.viewportHeight = framebuffer->m_height;
@@ -1870,6 +1903,7 @@ void CGSH_OpenGL::DrawToDepth(unsigned int primitiveType, uint64 primReg)
 	//Invalidate state
 	FlushVertexBuffer(1);
 	m_renderState.isValid = false;
+	m_fbSetupCache.valid = false;   //the depth attachment of the bound framebuffer is changed below
 
 	auto prim = make_convertible<PRMODE>(primReg);
 
