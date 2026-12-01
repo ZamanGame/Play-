@@ -115,6 +115,7 @@ void CGSH_OpenGL::ResetImpl()
 	m_textureCache.Flush();
 	PalCache_Flush();
 	m_framebuffers.clear();
+	m_fbListGen++;
 	m_depthbuffers.clear();
 	m_fbSetupCache = FBSETUPCACHE();
 	m_vertexBuffer.clear();
@@ -164,6 +165,7 @@ void CGSH_OpenGL::FlipImpl(const DISPLAY_INFO& dispInfo)
 		{
 			framebuffer = FramebufferPtr(new CFramebuffer(dispLayer.bufPtr, dispLayer.bufWidth, FRAMEBUFFER_HEIGHT, dispLayer.psm, m_fbScale, m_multisampleEnabled));
 			m_framebuffers.push_back(framebuffer);
+			m_fbListGen++;
 			PopulateFramebuffer(framebuffer);
 		}
 	}
@@ -268,6 +270,7 @@ void CGSH_OpenGL::NotifyPreferencesChangedImpl()
 	m_textureCache.Flush();
 	PalCache_Flush();
 	m_framebuffers.clear();
+	m_fbListGen++;
 	m_depthbuffers.clear();
 	m_fbSetupCache = FBSETUPCACHE();
 	CGSHandler::NotifyPreferencesChangedImpl();
@@ -1050,6 +1053,7 @@ void CGSH_OpenGL::SetupFramebuffer(uint64 frameReg, uint64 zbufReg, uint64 sciss
 	{
 		framebuffer = FramebufferPtr(new CFramebuffer(frame.GetBasePtr(), frame.GetWidth(), FRAMEBUFFER_HEIGHT, frame.nPsm, m_fbScale, m_multisampleEnabled));
 		m_framebuffers.push_back(framebuffer);
+			m_fbListGen++;
 		PopulateFramebuffer(framebuffer);
 	}
 
@@ -1387,6 +1391,7 @@ void CGSH_OpenGL::SetupTexture(uint64 primReg, uint64 tex0Reg, uint64 tex1Reg, u
 
 	if(CGsPixelFormats::IsPsmIDTEX(tex0.nPsm))
 	{
+		ZamanPhase::Timer zgTxPal(ZamanPhase::texUs[3], ZamanPhase::texN[3]);
 		m_renderState.texture1Handle = PreparePalette(tex0);
 	}
 

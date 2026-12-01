@@ -8,6 +8,7 @@
 #endif
 #include "SimdDefs.h"
 #include "GSH_OpenGL.h"
+#include "../../ZamanPhase.h"
 #include "StdStream.h"
 #include "bitmap/BMP.h"
 #include "../GsPixelFormats.h"
@@ -107,6 +108,15 @@ CGSH_OpenGL::TEXTURE_INFO CGSH_OpenGL::SearchTextureFramebuffer(const TEX0& tex0
 	TEXTURE_INFO texInfo;
 	FramebufferPtr framebuffer;
 
+	//The search only reads buf ptr, buf width and psm of tex0 and the framebuffer list, so a "nothing matches" answer holds until the list changes
+	const uint64 negKey = (static_cast<uint64>(tex0.GetBufPtr()) << 32) | (static_cast<uint64>(tex0.GetBufWidth()) << 8) | static_cast<uint64>(tex0.nPsm);
+	auto& negSlot = m_texFbNeg[(negKey ^ (negKey >> 17) ^ (negKey >> 33)) & 63];
+	if(negSlot.gen == m_fbListGen && negSlot.key == negKey)
+	{
+		ZamanPhase::txNeg.fetch_add(1, std::memory_order_relaxed);
+		return TEXTURE_INFO();
+	}
+
 	//First pass, look for an exact match
 	for(const auto& candidateFramebuffer : m_framebuffers)
 	{
@@ -179,19 +189,29 @@ CGSH_OpenGL::TEXTURE_INFO CGSH_OpenGL::SearchTextureFramebuffer(const TEX0& tex0
 	}
 	else
 	{
+		negSlot.key = negKey;
+		negSlot.gen = m_fbListGen;
 		return TEXTURE_INFO();
 	}
 }
 
 CGSH_OpenGL::TEXTURE_INFO CGSH_OpenGL::PrepareTexture(const TEX0& tex0)
 {
-	auto texInfo = SearchTextureFramebuffer(tex0);
+	TEXTURE_INFO texInfo;
+	{
+		ZamanPhase::Timer zgTx(ZamanPhase::texUs[0], ZamanPhase::texN[0]);
+		texInfo = SearchTextureFramebuffer(tex0);
+	}
 	if(texInfo.textureHandle != 0)
 	{
 		return texInfo;
 	}
 
-	auto texture = m_textureCache.Search(tex0);
+	CGSH_OpenGL::TextureCache::CTexture* texture = nullptr;
+	{
+		ZamanPhase::Timer zgTx(ZamanPhase::texUs[1], ZamanPhase::texN[1]);
+		texture = m_textureCache.Search(tex0);
+	}
 	if(!texture)
 	{
 		//Validate texture dimensions to prevent problems
@@ -218,6 +238,7 @@ CGSH_OpenGL::TEXTURE_INFO CGSH_OpenGL::PrepareTexture(const TEX0& tex0)
 	texInfo.textureHandle = texture->m_textureHandle;
 
 	glBindTexture(GL_TEXTURE_2D, texture->m_textureHandle);
+	ZamanPhase::Timer zgTxUp(ZamanPhase::texUs[2], ZamanPhase::texN[2]);
 	auto& cachedArea = texture->m_cachedArea;
 	auto texturePageSize = CGsPixelFormats::GetPsmPageSize(tex0.nPsm);
 	auto areaRect = cachedArea.GetAreaPageRect();

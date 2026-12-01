@@ -1,6 +1,8 @@
 #pragma once
 
 #include <list>
+#include <unordered_map>
+#include <algorithm>
 #include "GSHandler.h"
 #include "GsCachedArea.h"
 
@@ -43,25 +45,27 @@ public:
 
 	CTexture* Search(const CGSHandler::TEX0& tex0)
 	{
+		//Same result as the old front-to-back scan: at most one live entry has a given masked TEX0 (Insert only follows a miss),
+		//so the index finds that entry directly and it moves to the front exactly like before (splice keeps the node, no allocation, no refcount traffic).
 		uint64 maskedTex0 = static_cast<uint64>(tex0) & TEX0_CLUTINFO_MASK;
-
-		for(auto textureIterator(m_textureCache.begin());
-		    textureIterator != m_textureCache.end(); textureIterator++)
+		auto indexIterator = m_index.find(maskedTex0);
+		if(indexIterator == m_index.end()) return nullptr;
+		auto textureIterator = indexIterator->second;
+		if(textureIterator != m_textureCache.begin())
 		{
-			auto texture = *textureIterator;
-			if(!texture->m_live) continue;
-			if(maskedTex0 != texture->m_tex0) continue;
-			m_textureCache.erase(textureIterator);
-			m_textureCache.push_front(texture);
-			return texture.get();
+			m_textureCache.splice(m_textureCache.begin(), m_textureCache, textureIterator);
 		}
-
-		return nullptr;
+		return textureIterator->get();
 	}
 
 	void Insert(const CGSHandler::TEX0& tex0, TextureHandleType textureHandle)
 	{
 		auto texture = *m_textureCache.rbegin();
+		if(texture->m_live)
+		{
+			auto oldIterator = m_index.find(texture->m_tex0);
+			if(oldIterator != m_index.end() && oldIterator->second->get() == texture.get()) m_index.erase(oldIterator);
+		}
 		texture->Reset();
 
 		// DBZ Budokai Tenkaichi 2 and 3 use invalid (empty) buffer sizes.
@@ -81,6 +85,7 @@ public:
 
 		m_textureCache.pop_back();
 		m_textureCache.push_front(texture);
+		m_index[texture->m_tex0] = m_textureCache.begin();
 	}
 
 	void InvalidateRange(uint32 start, uint32 size)
@@ -93,6 +98,7 @@ public:
 	{
 		std::for_each(std::begin(m_textureCache), std::end(m_textureCache),
 		              [](TexturePtr& texture) { texture->Reset(); });
+		m_index.clear();
 	}
 
 private:
@@ -100,4 +106,5 @@ private:
 	typedef std::list<TexturePtr> TextureList;
 
 	TextureList m_textureCache;
+	std::unordered_map<uint64, typename TextureList::iterator> m_index;	//masked TEX0 -> live entry
 };

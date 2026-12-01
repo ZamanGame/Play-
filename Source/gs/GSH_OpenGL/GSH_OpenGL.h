@@ -451,6 +451,10 @@ private:
 		uint32 frameBase = 0, frameWidth = 0, framePsm = 0, zbufBase = 0;
 		FramebufferPtr framebuffer;
 	} m_fbSetupCache;
+	//Negative answers of SearchTextureFramebuffer (no framebuffer matches buf ptr/width/psm). Valid only while m_fbListGen is unchanged: bumped whenever m_framebuffers gets a new entry or is cleared.
+	struct TEXFBNEG { uint64 key = ~0ULL; uint32 gen = 0; };
+	TEXFBNEG m_texFbNeg[64];
+	uint32 m_fbListGen = 1;
 
 	static const GLenum g_nativeClampModes[CGSHandler::CLAMP_MODE_MAX];
 	static const unsigned int g_shaderClampModes[CGSHandler::CLAMP_MODE_MAX];

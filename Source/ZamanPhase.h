@@ -16,11 +16,13 @@ inline std::atomic<uint64_t> gsMaxUs{0}, gsCalls{0};
 inline std::atomic<uint64_t> flushSiteUs[10], flushSiteN[10], flushCause[8], xferUs[4], xferN[4], ctxUs{0}, ctxN{0};
 // v113 SetRenderingContext split (nested inside ctx, flush site 0 is NOT inside them): 0 caps+compare, 1 blend/test/depth/fog setup, 2 SetupTexture, 3 SetupFramebuffer. fbSkip = SetupFramebuffer calls that took the skip path.
 inline std::atomic<uint64_t> setupUs[4], setupN[4], fbSkip{0};
+// v114 SetupTexture split (nested inside su_us[2]): 0 SearchTextureFramebuffer, 1 texture cache search/insert, 2 dirty page upload, 3 PreparePalette. txNeg = framebuffer searches answered by the memo.
+inline std::atomic<uint64_t> texUs[4], texN[4], txNeg{0};
 inline std::atomic<bool> boundedWait{true};
 inline std::atomic<uint64_t> yields{0};
 inline std::atomic<uint64_t> audioIn{0}, audioOut{0}, audioDrop{0};
 inline void Reset() {
  shaderUs=0; shaderCount=0; flushUs=0; flushCount=0; gsMaxUs=0; gsCalls=0; yields=0; audioIn=0; audioOut=0; audioDrop=0; eeNs=0; vblanks=0; gsUs=0; waitUs=0; flips=0; dirtyFlips=0; presents=0;
- for(auto& a:flushSiteUs)a=0; for(auto& a:flushSiteN)a=0; for(auto& a:flushCause)a=0; for(auto& a:xferUs)a=0; for(auto& a:xferN)a=0; ctxUs=0; ctxN=0; for(auto& a:setupUs)a=0; for(auto& a:setupN)a=0; fbSkip=0;
+ for(auto& a:flushSiteUs)a=0; for(auto& a:flushSiteN)a=0; for(auto& a:flushCause)a=0; for(auto& a:xferUs)a=0; for(auto& a:xferN)a=0; ctxUs=0; ctxN=0; for(auto& a:setupUs)a=0; for(auto& a:setupN)a=0; fbSkip=0; for(auto& a:texUs)a=0; for(auto& a:texN)a=0; txNeg=0;
 }
 }
