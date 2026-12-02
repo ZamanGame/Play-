@@ -1,4 +1,5 @@
 #include "Vpu.h"
+#include "../ZamanPhase.h"
 #include "make_unique.h"
 #include "string_format.h"
 #include "Log.h"
@@ -51,7 +52,14 @@ void CVpu::Execute(int32 quota)
 	CProfilerZone profilerZone(m_vuProfilerZone);
 #endif
 
-	m_ctx->m_executor->Execute(quota);
+	{
+		static thread_local unsigned zgVuCtr = 0;
+		const bool zgTime = (++zgVuCtr & 15) == 0;
+		const auto zgT0 = zgTime ? ZamanPhase::Clock::now() : ZamanPhase::Clock::time_point();
+		if(m_number == 1) ZamanPhase::eeVuN[1].fetch_add(1, std::memory_order_relaxed);
+		m_ctx->m_executor->Execute(quota);
+		if(zgTime) ZamanPhase::eeVuNs[m_number == 0 ? 1 : 2].fetch_add(ZamanPhase::Ns(ZamanPhase::Clock::now() - zgT0) * 16, std::memory_order_relaxed);
+	}
 	switch(m_ctx->m_State.nHasException)
 	{
 	case MIPS_EXCEPTION_VU_EBIT:
@@ -193,6 +201,7 @@ void CVpu::ExecuteMicroProgram(uint32 nAddress)
 {
 	CLog::GetInstance().Print(LOG_NAME, "Starting microprogram execution at 0x%08X.\r\n", nAddress);
 
+	ZamanPhase::eeVuNs[m_number == 0 ? 6 : 7].fetch_add(1, std::memory_order_relaxed);
 	m_ctx->m_State.nPC = nAddress;
 	m_ctx->m_State.pipeTime = 0;
 	m_ctx->m_State.pipeFmacWrite[0] = {};
@@ -241,12 +250,17 @@ void CVpu::ProcessXgKick(uint32 address)
 	memcpy(metadata.microMem1, GetMicroMemoryMiniState(), PS2::MICROMEM1SIZE);
 #endif
 
+	static thread_local unsigned zgXgCtr = 0;
+	const bool zgXgTime = (++zgXgCtr & 7) == 0;
+	const auto zgXgT0 = zgXgTime ? ZamanPhase::Clock::now() : ZamanPhase::Clock::time_point();
+	ZamanPhase::eeVuN[2].fetch_add(1, std::memory_order_relaxed);
 	address += m_gif.ProcessSinglePacket(GetVuMemory(), PS2::VUMEM1SIZE, address, PS2::VUMEM1SIZE, metadata);
 	if((address == PS2::VUMEM1SIZE) && (m_gif.GetActivePath() == 1))
 	{
 		address = 0;
 		address += m_gif.ProcessSinglePacket(GetVuMemory(), PS2::VUMEM1SIZE, address, PS2::VUMEM1SIZE, metadata);
 	}
+	if(zgXgTime) ZamanPhase::eeVuNs[3].fetch_add(ZamanPhase::Ns(ZamanPhase::Clock::now() - zgXgT0) * 8, std::memory_order_relaxed);
 	assert(m_gif.GetActivePath() == 0);
 
 #ifdef DEBUGGER_INCLUDED

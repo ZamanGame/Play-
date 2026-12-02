@@ -723,12 +723,21 @@ void CPS2VM::UpdateEe()
 
 	while(m_eeExecutionTicks > 0)
 	{
+		static thread_local unsigned zgCtr = 0;
+		const unsigned zgN = ++zgCtr;
+		const bool zgTime = (zgN & 15) == 0;
+		const auto zgT0 = zgTime ? ZamanPhase::Clock::now() : ZamanPhase::Clock::time_point();
 		int executed = m_ee->ExecuteCpu(m_singleStepEe ? 1 : m_eeExecutionTicks);
+		if(zgTime) ZamanPhase::eeVuNs[0].fetch_add(ZamanPhase::Ns(ZamanPhase::Clock::now() - zgT0) * 16, std::memory_order_relaxed);
+		ZamanPhase::eeVuN[0].fetch_add(1, std::memory_order_relaxed);
+		if((zgN & 3) == 0) ZamanPhase::PcSample(m_ee->m_EE.m_State.nPC, static_cast<uint64_t>(executed > 0 ? executed : 0) * 4);
 		if(m_ee->IsCpuIdle())
 		{
+			ZamanPhase::eeVuNs[4].fetch_add(static_cast<uint64_t>(m_eeExecutionTicks - executed), std::memory_order_relaxed);
 			m_cpuUtilisation.eeIdleTicks += (m_eeExecutionTicks - executed);
 			executed = m_eeExecutionTicks;
 		}
+		ZamanPhase::eeVuNs[5].fetch_add(static_cast<uint64_t>(executed), std::memory_order_relaxed);
 		m_cpuUtilisation.eeTotalTicks += executed;
 
 		m_ee->m_vpu0->Execute(m_singleStepVu0 ? 1 : executed);

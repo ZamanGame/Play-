@@ -353,7 +353,7 @@ extern "C" int zaman_ee_scale_pct() { return static_cast<int>(g_eeLevels[g_eeLev
 
 static void zamanLog(const char* fmt, ...)
 {
-	char buf[1400];
+	char buf[2000];
 	va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof(buf), fmt, ap); va_end(ap);
 	if(g_logCb) g_logCb(RETRO_LOG_INFO, "[zaman] %s\n", buf);
 }
@@ -497,7 +497,7 @@ static void zamanPhaseLog(uint64_t runUs)
  auto wall = ZamanPhase::Us(now - last);
  if(wall < 5000000) return;
  // EE is on another thread and overlaps GS/wait. Do not sum these columns.
- char zgPh[3200];
+ char zgPh[4800];
  snprintf(zgPh,sizeof(zgPh),"phase_v1 wall_us=%llu runs=%llu run_us=%llu ee_vu_us=%llu gs_us=%llu wait_us=%llu vblank=%llu flips=%llu dirty=%llu present=%llu ain=%llu aout=%llu adrop=%llu yields=%llu gs_max_us=%llu gs_calls=%llu shader_us=%llu shaders=%llu flush_us=%llu flushes=%llu",
   (unsigned long long)wall, (unsigned long long)runs, (unsigned long long)total,
   (unsigned long long)(ZamanPhase::eeNs.exchange(0) / 1000),
@@ -521,6 +521,16 @@ static void zamanPhaseLog(uint64_t runUs)
  zgArr("fs_n",ZamanPhase::flushSiteN,10); zgArr("fs_us",ZamanPhase::flushSiteUs,10); zgArr("cz_n",ZamanPhase::flushCause,8); zgArr("xf_n",ZamanPhase::xferN,4); zgArr("xf_us",ZamanPhase::xferUs,4);
  { size_t l=strlen(zgPh); snprintf(zgPh+l,sizeof(zgPh)-l," ctx_us=%llu ctx_n=%llu",(unsigned long long)ZamanPhase::ctxUs.exchange(0),(unsigned long long)ZamanPhase::ctxN.exchange(0)); }
  zgArr("su_n",ZamanPhase::setupN,4); zgArr("su_us",ZamanPhase::setupUs,4); zgArr("dp_n",ZamanPhase::dpN,5); zgArr("dp_us",ZamanPhase::dpUs,5); zgArr("fbm_n",ZamanPhase::fbMissN,5); zgArr("fbm_us",ZamanPhase::fbMissUs,5); zgArr("gs_ns",ZamanPhase::gsNs,8); zgArr("fbp_ns",ZamanPhase::fbPhNs,4); zgArr("fb_att",ZamanPhase::fbAtt,4); zgArr("fbb_ns",ZamanPhase::fbBindNs,3); zgArr("fbb_n",ZamanPhase::fbBindN,3); zgArr("tup",ZamanPhase::texUp,3); zgArr("gs_cpu",ZamanPhase::gsCpu,8); zgArr("mg_n",ZamanPhase::mergeN,5); { size_t l=strlen(zgPh); snprintf(zgPh+l,sizeof(zgPh)-l," ubo_up=%llu ubo_skip=%llu",(unsigned long long)ZamanPhase::uboUp.exchange(0),(unsigned long long)ZamanPhase::uboSkip.exchange(0)); } zgArr("tx_n",ZamanPhase::texN,4); zgArr("tx_us",ZamanPhase::texUs,4); { size_t l=strlen(zgPh); snprintf(zgPh+l,sizeof(zgPh)-l," tx_neg=%llu",(unsigned long long)ZamanPhase::txNeg.exchange(0)); } { size_t l=strlen(zgPh); snprintf(zgPh+l,sizeof(zgPh)-l," fb_skip=%llu",(unsigned long long)ZamanPhase::fbSkip.exchange(0)); }
+ zamanLog("%s",zgPh); snprintf(zgPh,sizeof(zgPh),"phase_v1b wall_us=%llu",(unsigned long long)wall);
+ zgArr("ee_ns",ZamanPhase::eeVuNs,8); zgArr("ee_n",ZamanPhase::eeVuN,4);
+ { // flip the PC table and print the top 12 of the window that just ended: addr(64B block):permille of sampled cycles
+  const unsigned oldT = ZamanPhase::pcEpoch.fetch_add(1, std::memory_order_relaxed) & 1;
+  struct E { uint32_t k; uint64_t c; } top[12] = {}; uint64_t tot = 0;
+  for(unsigned i=0;i<ZamanPhase::PC_SLOTS;i++){ uint32_t k=ZamanPhase::pcKey[oldT][i].load(std::memory_order_relaxed); if(!k) continue; uint64_t c=ZamanPhase::pcCyc[oldT][i].exchange(0,std::memory_order_relaxed); ZamanPhase::pcKey[oldT][i].store(0,std::memory_order_relaxed); tot+=c;
+   for(int j=0;j<12;j++){ if(c>top[j].c){ for(int m=11;m>j;m--) top[m]=top[m-1]; top[j]={k,c}; break; } } }
+  size_t l=strlen(zgPh); l+=snprintf(zgPh+l,sizeof(zgPh)-l," ee_pc=");
+  for(int j=0;j<12&&top[j].c&&l<sizeof(zgPh)-40;j++) l+=snprintf(zgPh+l,sizeof(zgPh)-l,"%s%X:%llu",j?",":"",(unsigned)((top[j].k-1)<<6),(unsigned long long)(tot?top[j].c*1000/tot:0));
+ }
  zamanLog("%s",zgPh);
  runs=0; total=0; last=now;
 }

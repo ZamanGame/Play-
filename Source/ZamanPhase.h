@@ -34,11 +34,27 @@ inline std::atomic<uint64_t> fbPhNs[4], fbAtt[4];
 inline std::atomic<uint64_t> fbBindNs[3], fbBindN[3], texUp[3];
 // v120: which CPU core the GS thread ran on, one sample per SubmitWriteBufferImpl call (cpu0-7). On this SoC cpu0-5 are slow cores, cpu6-7 are the two fast ones.
 inline std::atomic<uint64_t> gsCpu[8];
+// v122 (counters only) EE thread split. eeVuNs (sampled 1 in 16 calls and scaled, except where noted; nested in ee_vu_us, do not sum with it blindly): 0 m_ee->ExecuteCpu, 1 vpu0 Execute (only while running), 2 vpu1 Execute (only while running; includes microprograms started by ExecuteMicroProgram), 3 vpu1 XGKICK GIF packet processing (sampled 1 in 8, scaled; nested in 2), 4 EE idle ticks, 5 EE total ticks (exact), 6 microprogram starts vpu0, 7 microprogram starts vpu1 (exact counts).
+// eeVuN (exact counts): 0 ExecuteCpu calls, 1 vpu1 running Execute calls, 2 XGKICKs, 3 PC samples dropped (table full).
+inline std::atomic<uint64_t> eeVuNs[8], eeVuN[4];
+// v122 sampled EE guest PC histogram: after every 4th ExecuteCpu the nPC (64-byte aligned) is added weighted by executed cycles. Two tables, the logger flips pcEpoch and reads the old one. key = (pc>>6)+1, 0 = empty.
+inline constexpr unsigned PC_SLOTS = 1024;
+inline std::atomic<uint32_t> pcKey[2][PC_SLOTS];
+inline std::atomic<uint64_t> pcCyc[2][PC_SLOTS];
+inline std::atomic<uint32_t> pcEpoch{0};
+inline void PcSample(uint32_t pc, uint64_t cyc) {
+ const unsigned t = pcEpoch.load(std::memory_order_relaxed) & 1;
+ const uint32_t key = (pc >> 6) + 1; unsigned h = (key * 2654435761u) >> 22;
+ for(unsigned i = 0; i < 8; i++) { unsigned j = (h + i) & (PC_SLOTS - 1); uint32_t k = pcKey[t][j].load(std::memory_order_relaxed);
+  if(k == key) { pcCyc[t][j].fetch_add(cyc, std::memory_order_relaxed); return; }
+  if(k == 0) { uint32_t e = 0; if(pcKey[t][j].compare_exchange_strong(e, key, std::memory_order_relaxed) || e == key) { pcCyc[t][j].fetch_add(cyc, std::memory_order_relaxed); return; } } }
+ eeVuN[3].fetch_add(1, std::memory_order_relaxed);
+}
 inline std::atomic<bool> boundedWait{true};
 inline std::atomic<uint64_t> yields{0};
 inline std::atomic<uint64_t> audioIn{0}, audioOut{0}, audioDrop{0};
 inline void Reset() {
  shaderUs=0; shaderCount=0; flushUs=0; flushCount=0; gsMaxUs=0; gsCalls=0; yields=0; audioIn=0; audioOut=0; audioDrop=0; eeNs=0; vblanks=0; gsUs=0; waitUs=0; flips=0; dirtyFlips=0; presents=0;
- for(auto& a:flushSiteUs)a=0; for(auto& a:flushSiteN)a=0; for(auto& a:flushCause)a=0; for(auto& a:xferUs)a=0; for(auto& a:xferN)a=0; ctxUs=0; ctxN=0; for(auto& a:setupUs)a=0; for(auto& a:setupN)a=0; fbSkip=0; for(auto& a:texUs)a=0; for(auto& a:texN)a=0; txNeg=0; for(auto& a:dpUs)a=0; for(auto& a:dpN)a=0; uboUp=0; uboSkip=0; for(auto& a:fbMissN)a=0; for(auto& a:fbMissUs)a=0; for(auto& a:gsNs)a=0; for(auto& a:fbPhNs)a=0; for(auto& a:fbAtt)a=0; for(auto& a:fbBindNs)a=0; for(auto& a:fbBindN)a=0; for(auto& a:texUp)a=0; for(auto& a:gsCpu)a=0; for(auto& a:mergeN)a=0;
+ for(auto& a:flushSiteUs)a=0; for(auto& a:flushSiteN)a=0; for(auto& a:flushCause)a=0; for(auto& a:xferUs)a=0; for(auto& a:xferN)a=0; ctxUs=0; ctxN=0; for(auto& a:setupUs)a=0; for(auto& a:setupN)a=0; fbSkip=0; for(auto& a:texUs)a=0; for(auto& a:texN)a=0; txNeg=0; for(auto& a:dpUs)a=0; for(auto& a:dpN)a=0; uboUp=0; uboSkip=0; for(auto& a:fbMissN)a=0; for(auto& a:fbMissUs)a=0; for(auto& a:gsNs)a=0; for(auto& a:fbPhNs)a=0; for(auto& a:fbAtt)a=0; for(auto& a:fbBindNs)a=0; for(auto& a:fbBindN)a=0; for(auto& a:texUp)a=0; for(auto& a:gsCpu)a=0; for(auto& a:mergeN)a=0; for(auto& a:eeVuNs)a=0; for(auto& a:eeVuN)a=0; for(auto& a:pcKey[0])a=0; for(auto& a:pcKey[1])a=0; for(auto& a:pcCyc[0])a=0; for(auto& a:pcCyc[1])a=0;
 }
 }
