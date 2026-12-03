@@ -53,6 +53,8 @@ inline void PcSample(uint32_t pc, uint64_t cyc) {
 inline std::atomic<bool> boundedWait{true};
 inline std::atomic<uint64_t> yields{0};
 inline std::atomic<uint64_t> audioIn{0}, audioOut{0}, audioDrop{0};
+// v16 GPU time (EXT_disjoint_timer_query), sampled 1 frame in 8, only when the extension exists. gpuState: 0 unsupported/not started, 1 measuring, 2 disabled at run time (disjoint, slow call or result never ready). Results are read only when already available, never waited for.
+inline std::atomic<uint64_t> gpuState{0}, gpuNsSum{0}, gpuN{0}, gpuMaxNs{0}, gpuDisjoint{0};
 inline void Reset() {
  shaderUs=0; shaderCount=0; flushUs=0; flushCount=0; gsMaxUs=0; gsCalls=0; yields=0; audioIn=0; audioOut=0; audioDrop=0; eeNs=0; vblanks=0; gsUs=0; waitUs=0; flips=0; dirtyFlips=0; presents=0;
  for(auto& a:flushSiteUs)a=0; for(auto& a:flushSiteN)a=0; for(auto& a:flushCause)a=0; for(auto& a:xferUs)a=0; for(auto& a:xferN)a=0; ctxUs=0; ctxN=0; for(auto& a:setupUs)a=0; for(auto& a:setupN)a=0; fbSkip=0; for(auto& a:texUs)a=0; for(auto& a:texN)a=0; txNeg=0; for(auto& a:dpUs)a=0; for(auto& a:dpN)a=0; uboUp=0; uboSkip=0; for(auto& a:fbMissN)a=0; for(auto& a:fbMissUs)a=0; for(auto& a:gsNs)a=0; for(auto& a:fbPhNs)a=0; for(auto& a:fbAtt)a=0; for(auto& a:fbBindNs)a=0; for(auto& a:fbBindN)a=0; for(auto& a:texUp)a=0; for(auto& a:gsCpu)a=0; for(auto& a:mergeN)a=0; for(auto& a:eeVuNs)a=0; for(auto& a:eeVuN)a=0; for(auto& a:pcKey[0])a=0; for(auto& a:pcKey[1])a=0; for(auto& a:pcCyc[0])a=0; for(auto& a:pcCyc[1])a=0;
