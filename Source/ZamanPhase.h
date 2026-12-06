@@ -50,6 +50,24 @@ inline void PcSample(uint32_t pc, uint64_t cyc) {
   if(k == 0) { uint32_t e = 0; if(pcKey[t][j].compare_exchange_strong(e, key, std::memory_order_relaxed) || e == key) { pcCyc[t][j].fetch_add(cyc, std::memory_order_relaxed); return; } } }
  eeVuN[3].fetch_add(1, std::memory_order_relaxed);
 }
+// v128 (counters only) EE exit reasons, one bucket per ExecuteCpu return: 0 quota done, 1 syscall, 2 TLB, 3 VU callMs, 4 idle, 5 check pending int, 6 return from exception, 7 other.
+inline std::atomic<uint64_t> exitReason[8];
+// v128 (counters only) per-block shape flags, filled at compile time and keyed by block start address >> 6. bit0 = block branches back to its own start, bit1 = block contains at least one store. Advisory only: IOP/VU blocks share the table, so read it only for EE hot blocks.
+inline std::atomic<uint32_t> blkFlagKey[1024];
+inline std::atomic<uint32_t> blkFlagVal[1024];
+inline void BlkFlag(uint32_t addr, uint32_t val) {
+ const uint32_t key = (addr >> 6) + 1; unsigned h = (key * 2654435761u) >> 22;
+ for(unsigned i = 0; i < 8; i++) { unsigned j = (h + i) & (1023); uint32_t k = blkFlagKey[j].load(std::memory_order_relaxed);
+  if(k == key) { blkFlagVal[j].store(val, std::memory_order_relaxed); return; }
+  if(k == 0) { uint32_t e = 0; if(blkFlagKey[j].compare_exchange_strong(e, key, std::memory_order_relaxed) || e == key) { blkFlagVal[j].store(val, std::memory_order_relaxed); return; } } }
+}
+inline uint32_t BlkFlagGet(uint32_t addr) {
+ const uint32_t key = (addr >> 6) + 1; unsigned h = (key * 2654435761u) >> 22;
+ for(unsigned i = 0; i < 8; i++) { unsigned j = (h + i) & (1023); uint32_t k = blkFlagKey[j].load(std::memory_order_relaxed);
+  if(k == key) return blkFlagVal[j].load(std::memory_order_relaxed);
+  if(k == 0) return 0; }
+ return 0;
+}
 inline std::atomic<bool> boundedWait{true};
 inline std::atomic<uint64_t> yields{0};
 inline std::atomic<uint64_t> audioIn{0}, audioOut{0}, audioDrop{0};

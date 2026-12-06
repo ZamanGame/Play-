@@ -1,4 +1,5 @@
 #include "BasicBlock.h"
+#include "ZamanPhase.h"
 #include "MemStream.h"
 #include "offsetof_def.h"
 #include "MipsJitter.h"
@@ -219,6 +220,22 @@ void CBasicBlock::CompileRange(CMipsJitter* jitter)
 	}();
 
 	m_context.m_pArch->SetCompileHints(m_blockCompileHints);
+
+	{ // v128 counters only: remember whether this block spins on itself and whether it writes memory, so the phase log can tell a guest spin loop from real work.
+		bool hasStore = false;
+		for(uint32 address = m_begin; address <= m_end && !hasStore; address += 4)
+		{
+			uint32 inst = m_context.m_pMemoryMap->GetInstruction(address);
+			uint32 op = inst >> 26;
+			uint32 rs = (inst >> 21) & 0x1F;
+			if(op == 0x28 || op == 0x29 || op == 0x2A || op == 0x2B || op == 0x2C || op == 0x2D || op == 0x2E ||
+			   op == 0x38 || op == 0x39 || op == 0x3F || (op == 0x10 && rs == 4))
+			{
+				hasStore = true;
+			}
+		}
+		ZamanPhase::BlkFlag(m_begin, (loopsOnItself ? 1u : 0u) | (hasStore ? 2u : 0u));
+	}
 
 	CompileProlog(jitter);
 	jitter->MarkFirstBlockLabel();

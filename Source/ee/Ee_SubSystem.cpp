@@ -1,3 +1,4 @@
+#include "../ZamanPhase.h"
 #include "Ee_SubSystem.h"
 #include "EeExecutor.h"
 #include "VuExecutor.h"
@@ -251,6 +252,21 @@ int CSubSystem::ExecuteCpu(int quota)
 	else if(!m_EE.m_State.nHasException)
 	{
 		executed = (quota - m_EE.m_executor->Execute(quota));
+		{ // v128 counters only: why did the recompiler loop stop?
+			unsigned r = 7;
+			switch(m_EE.m_State.nHasException)
+			{
+			case 0: r = 0; break;
+			case MIPS_EXCEPTION_SYSCALL: r = 1; break;
+			case MIPS_EXCEPTION_TLB: r = 2; break;
+			case MIPS_EXCEPTION_VU_CALLMS: r = 3; break;
+			case MIPS_EXCEPTION_IDLE: r = 4; break;
+			case MIPS_EXCEPTION_CHECKPENDINGINT: r = 5; break;
+			case MIPS_EXCEPTION_RETURNFROMEXCEPTION: r = 6; break;
+			default: r = 7; break;
+			}
+			ZamanPhase::exitReason[r].fetch_add(1, std::memory_order_relaxed);
+		}
 	}
 	if(m_EE.m_State.nHasException)
 	{
