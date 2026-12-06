@@ -4,6 +4,7 @@
 #include "EeBasicBlock.h"
 #include "MA_EE.h"
 #include "xxhash.h"
+#include "../ZamanPhase.h"
 
 #if defined(__unix__) || defined(__ANDROID__) || defined(__APPLE__)
 #include <sys/mman.h>
@@ -240,6 +241,8 @@ bool CEeExecutor::HandleAccessFault(intptr_t ptr)
 	ptrdiff_t addr = reinterpret_cast<uint8*>(ptr) - m_ram;
 	if(addr >= 0 && addr < PS2::EE_RAM_SIZE)
 	{
+		// v129 counters only: a write into a page holding translated code. Each one costs a signal round trip.
+		ZamanPhase::mcTrap.fetch_add(1, std::memory_order_relaxed);
 		addr &= ~(m_pageSize - 1);
 		ClearActiveBlocksInRange(addr, addr + m_pageSize, true);
 		return true;

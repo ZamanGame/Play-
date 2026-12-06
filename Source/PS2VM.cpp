@@ -730,6 +730,12 @@ void CPS2VM::UpdateEe()
 		int executed = m_ee->ExecuteCpu(m_singleStepEe ? 1 : m_eeExecutionTicks);
 		if(zgTime) ZamanPhase::eeVuNs[0].fetch_add(ZamanPhase::Ns(ZamanPhase::Clock::now() - zgT0) * 16, std::memory_order_relaxed);
 		ZamanPhase::eeVuN[0].fetch_add(1, std::memory_order_relaxed);
+		// v129 counters only: publish the unlinked-exit count from the EE thread in batches.
+		if((zgN & 15) == 0)
+		{
+			uint64_t bx = ZamanPhase::unlinkedExit;
+			if(bx != 0) { ZamanPhase::unlinkedExit = 0; ZamanPhase::blkExits.fetch_add(bx, std::memory_order_relaxed); }
+		}
 		if((zgN & 3) == 0) ZamanPhase::PcSample(m_ee->m_EE.m_State.nPC, static_cast<uint64_t>(executed > 0 ? executed : 0) * 4);
 		if(m_ee->IsCpuIdle())
 		{

@@ -524,8 +524,12 @@ void EmptyBlockHandler(CMIPS* context)
 
 void NextBlockTrampoline(CMIPS* context)
 {
+	// v129 counters only: this exit is an unlinked block, so it costs a trip through the executor loop.
+	ZamanPhase::unlinkedExit++;
 }
 
 void BranchBlockTrampoline(CMIPS* context)
 {
+	// v129 counters only: this exit is an unlinked block, so it costs a trip through the executor loop.
+	ZamanPhase::unlinkedExit++;
 }
