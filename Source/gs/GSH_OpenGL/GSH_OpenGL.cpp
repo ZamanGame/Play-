@@ -1082,6 +1082,23 @@ void CGSH_OpenGL::SetupFramebuffer(uint64 frameReg, uint64 zbufReg, uint64 sciss
 	}
 	zgPhLap(0);
 
+	if(zgMissReason == 3)
+	{
+		//The render target really changed: record what this switch costs in tile traffic (color at its psm plus a 4 byte depth buffer)
+		const uint64_t zgSwW = framebuffer->m_width;
+		const uint64_t zgSwH = framebuffer->m_height;
+		const uint64_t zgSwBpp = (frame.nPsm == PSMCT32 || frame.nPsm == PSMCT24) ? 4 : ((frame.nPsm == PSMCT16 || frame.nPsm == PSMCT16S) ? 2 : 1);
+		const uint64_t zgSwBytes = (zgSwW * zgSwH * zgSwBpp) + (zgSwW * zgSwH * 4);
+		ZamanPhase::fbSwBytes.fetch_add(zgSwBytes, std::memory_order_relaxed);
+		ZamanPhase::fbSwN.fetch_add(1, std::memory_order_relaxed);
+		if(zgSwBytes > ZamanPhase::fbSwMax.load(std::memory_order_relaxed))
+		{
+			ZamanPhase::fbSwMax.store(zgSwBytes, std::memory_order_relaxed);
+			ZamanPhase::fbSwW.store(zgSwW, std::memory_order_relaxed);
+			ZamanPhase::fbSwH.store(zgSwH, std::memory_order_relaxed);
+		}
+	}
+
 	CommitFramebufferDirtyPages(framebuffer, scissor.scay0, scissor.scay1);
 	zgPhLap(1);
 
