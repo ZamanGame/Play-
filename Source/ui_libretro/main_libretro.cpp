@@ -358,6 +358,9 @@ static void zamanLog(const char* fmt, ...)
 	if(g_logCb) g_logCb(RETRO_LOG_INFO, "[zaman] %s\n", buf);
 }
 
+// ---- Zaman patch: let other translation units write into the same log the phase counters use ----
+extern "C" void zaman_log_line(const char* s) { zamanLog("%s", s); }
+
 static void applyEeLevel(int level, const char* why)
 {
 	if(level < 0) level = 0;

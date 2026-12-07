@@ -22,14 +22,18 @@ public:
 
 private:
 	void UpdatePresentationImpl();
-	void FrameDumpMaybe();
+	void FrameCaptureMaybe();
 
-	bool m_dumpChecked = false;
-	bool m_dumpEnabled = false;
+	bool m_capChecked = false;
+	bool m_capEnabled = false;
+	int m_capFrame = 0;
+	int m_fpStart = 300;
+	int m_fpCount = 0;
+	int m_fpEvery = 60;
+	int m_fpWritten = 0;
 	int m_dumpStart = 0;
 	int m_dumpCount = 0;
 	int m_dumpEvery = 1;
-	int m_dumpFrame = 0;
 	int m_dumpWritten = 0;
 	std::string m_dumpDir;
 };

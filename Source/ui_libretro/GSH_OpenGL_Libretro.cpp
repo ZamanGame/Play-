@@ -14,6 +14,7 @@
 #define LOG_NAME "LIBRETRO"
 
 extern int g_res_factor;
+extern "C" void zaman_log_line(const char* s);
 extern CGSHandler::PRESENTATION_MODE g_presentation_mode;
 extern retro_video_refresh_t g_video_cb;
 extern struct retro_hw_render_callback g_hw_render;
@@ -192,14 +193,17 @@ void CGSH_OpenGL_Libretro::FlipImpl(const DISPLAY_INFO& dispInfo)
 	GpuTimerBegin();
 }
 
-// ---- Frame dump for pixel comparison between builds (off unless a config file exists).
-// Reads <dir>/framedump.cfg with lines start=N, count=N, every=N and writes PPM (P6, top-down)
-// frames into <dir>/dump/. One stat() per session when disabled, nothing else.
-void CGSH_OpenGL_Libretro::FrameDumpMaybe()
+// ---- Opt-in frame capture for pixel-identity checks. Off unless <dir>/framedump.cfg exists.
+//   fpstart=N fpcount=N fpevery=N -> one log line per sampled frame: "framefp idx=.. h=.."
+//   start=N   count=N   every=N   -> write PPM frames into <dir>/dump/
+// The fingerprint rides the normal log (and so the diagnostics report); the PPM files are the
+// fallback for when a difference has to be looked at, not just detected. Costs one fopen per
+// session when no config file exists, nothing else.
+void CGSH_OpenGL_Libretro::FrameCaptureMaybe()
 {
-	if(!m_dumpChecked)
+	if(!m_capChecked)
 	{
-		m_dumpChecked = true;
+		m_capChecked = true;
 		std::vector<std::string> candidates;
 		const char* envPath = getenv("ZAMAN_FRAMEDUMP");
 		const char* extPath = getenv("EXTERNAL_STORAGE");
@@ -214,57 +218,87 @@ void CGSH_OpenGL_Libretro::FrameDumpMaybe()
 			if(f) { cfgPath = c; break; }
 		}
 		if(!f) return;
-		int start = 0, count = 8, every = 1;
 		char line[256];
 		while(fgets(line, sizeof(line), f))
 		{
 			int v = 0;
-			if(sscanf(line, "start=%d", &v) == 1) start = v;
-			else if(sscanf(line, "count=%d", &v) == 1) count = v;
-			else if(sscanf(line, "every=%d", &v) == 1) every = (v > 0) ? v : 1;
+			if(sscanf(line, "fpstart=%d", &v) == 1) m_fpStart = v;
+			else if(sscanf(line, "fpcount=%d", &v) == 1) m_fpCount = v;
+			else if(sscanf(line, "fpevery=%d", &v) == 1) m_fpEvery = (v > 0) ? v : 1;
+			else if(sscanf(line, "start=%d", &v) == 1) m_dumpStart = v;
+			else if(sscanf(line, "count=%d", &v) == 1) m_dumpCount = v;
+			else if(sscanf(line, "every=%d", &v) == 1) m_dumpEvery = (v > 0) ? v : 1;
 		}
 		fclose(f);
-		if(count <= 0) return;
+		if(m_fpCount < 0) m_fpCount = 0;
+		if(m_dumpCount < 0) m_dumpCount = 0;
 		auto slash = cfgPath.find_last_of('/');
 		m_dumpDir = (slash == std::string::npos) ? std::string("dump") : cfgPath.substr(0, slash) + "/dump";
-		mkdir(m_dumpDir.c_str(), 0777);
-		m_dumpStart = start;
-		m_dumpCount = count;
-		m_dumpEvery = every;
-		m_dumpEnabled = true;
-		CLog::GetInstance().Print(LOG_NAME, "framedump on start=%d count=%d every=%d dir=%s\n", start, count, every, m_dumpDir.c_str());
+		if(m_dumpCount > 0) mkdir(m_dumpDir.c_str(), 0777);
+		m_capEnabled = (m_fpCount > 0) || (m_dumpCount > 0);
+		if(m_capEnabled)
+		{
+			char msg[256];
+			snprintf(msg, sizeof(msg), "framecap on fpstart=%d fpcount=%d fpevery=%d dumpstart=%d dumpcount=%d dir=%s",
+			         m_fpStart, m_fpCount, m_fpEvery, m_dumpStart, m_dumpCount, m_dumpDir.c_str());
+			zaman_log_line(msg);
+		}
 	}
-	if(!m_dumpEnabled) return;
-	const int frame = m_dumpFrame++;
-	if(frame < m_dumpStart) return;
-	if(m_dumpWritten >= m_dumpCount) return;
-	if(((frame - m_dumpStart) % m_dumpEvery) != 0) return;
+	if(!m_capEnabled) return;
+	const int frame = m_capFrame++;
+	const bool wantFp = (m_fpCount > 0) && (m_fpWritten < m_fpCount) && (frame >= m_fpStart) && (((frame - m_fpStart) % m_fpEvery) == 0);
+	const bool wantDump = (m_dumpCount > 0) && (m_dumpWritten < m_dumpCount) && (frame >= m_dumpStart) && (((frame - m_dumpStart) % m_dumpEvery) == 0);
+	if(!wantFp && !wantDump) return;
 
 	const int w = GetCrtWidth() * g_res_factor;
-	const int h = GetCrtHeight() * g_res_factor;
-	if((w <= 0) || (h <= 0)) return;
-	std::vector<uint8_t> pixels(static_cast<size_t>(w) * h * 3);
+	const int fh = GetCrtHeight() * g_res_factor;
+	if((w <= 0) || (fh <= 0)) return;
+	std::vector<uint8_t> pixels(static_cast<size_t>(w) * fh * 3);
 	GLint prevRead = 0;
 	glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prevRead);
 	glBindFramebuffer(GL_READ_FRAMEBUFFER, m_presentFramebuffer);
 	glPixelStorei(GL_PACK_ALIGNMENT, 1);
-	glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+	glReadPixels(0, 0, w, fh, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
 	glBindFramebuffer(GL_READ_FRAMEBUFFER, prevRead);
 	if(glGetError() != GL_NO_ERROR) return;
 
-	char path[512];
-	snprintf(path, sizeof(path), "%s/frame_%05d.ppm", m_dumpDir.c_str(), frame);
-	FILE* out = fopen(path, "wb");
-	if(!out) return;
-	fprintf(out, "P6\n%d %d\n255\n", w, h);
-	for(int y = h - 1; y >= 0; y--)
+	if(wantFp)
 	{
-		// GL rows come bottom-up, PPM rows go top-down
-		fwrite(pixels.data() + static_cast<size_t>(y) * w * 3, 1, static_cast<size_t>(w) * 3, out);
+		// FNV-1a 64 over the frame bytes: same frame in, same hash out, on any build.
+		uint64_t hash = 1469598103934665603ULL;
+		const uint8_t* p = pixels.data();
+		const size_t n = pixels.size();
+		for(size_t i = 0; i < n; i++)
+		{
+			hash ^= p[i];
+			hash *= 1099511628211ULL;
+		}
+		m_fpWritten++;
+		char msg[160];
+		snprintf(msg, sizeof(msg), "framefp idx=%d h=%016llx w=%d hh=%d", frame, (unsigned long long)hash, w, fh);
+		zaman_log_line(msg);
 	}
-	fclose(out);
-	m_dumpWritten++;
-	CLog::GetInstance().Print(LOG_NAME, "framedump wrote %s\n", path);
+
+	if(wantDump)
+	{
+		char path[512];
+		snprintf(path, sizeof(path), "%s/frame_%05d.ppm", m_dumpDir.c_str(), frame);
+		FILE* out = fopen(path, "wb");
+		if(out)
+		{
+			fprintf(out, "P6\n%d %d\n255\n", w, fh);
+			for(int y = fh - 1; y >= 0; y--)
+			{
+				// GL rows come bottom-up, PPM rows go top-down
+				fwrite(pixels.data() + static_cast<size_t>(y) * w * 3, 1, static_cast<size_t>(w) * 3, out);
+			}
+			fclose(out);
+			m_dumpWritten++;
+			char msg[512];
+			snprintf(msg, sizeof(msg), "framedump wrote %s", path);
+			zaman_log_line(msg);
+		}
+	}
 }
 
 void CGSH_OpenGL_Libretro::PresentBackbuffer()
@@ -272,7 +306,7 @@ void CGSH_OpenGL_Libretro::PresentBackbuffer()
 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
 
 	GpuTimerEnd();
-	FrameDumpMaybe();
+	FrameCaptureMaybe();
 	if(g_video_cb)
     {
         ZamanPhase::presents.fetch_add(1, std::memory_order_relaxed);
