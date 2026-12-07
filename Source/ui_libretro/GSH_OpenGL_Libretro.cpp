@@ -5,6 +5,11 @@
 #include <EGL/egl.h>
 #include <string.h>
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
+#include <sys/stat.h>
 
 #define LOG_NAME "LIBRETRO"
 
@@ -187,11 +192,87 @@ void CGSH_OpenGL_Libretro::FlipImpl(const DISPLAY_INFO& dispInfo)
 	GpuTimerBegin();
 }
 
+// ---- Frame dump for pixel comparison between builds (off unless a config file exists).
+// Reads <dir>/framedump.cfg with lines start=N, count=N, every=N and writes PPM (P6, top-down)
+// frames into <dir>/dump/. One stat() per session when disabled, nothing else.
+void CGSH_OpenGL_Libretro::FrameDumpMaybe()
+{
+	if(!m_dumpChecked)
+	{
+		m_dumpChecked = true;
+		std::vector<std::string> candidates;
+		const char* envPath = getenv("ZAMAN_FRAMEDUMP");
+		const char* extPath = getenv("EXTERNAL_STORAGE");
+		if(envPath && envPath[0]) candidates.push_back(std::string(envPath) + "/framedump.cfg");
+		candidates.push_back("/sdcard/ZamanGames/framedump.cfg");
+		if(extPath && extPath[0]) candidates.push_back(std::string(extPath) + "/framedump.cfg");
+		std::string cfgPath;
+		FILE* f = nullptr;
+		for(const auto& c : candidates)
+		{
+			f = fopen(c.c_str(), "r");
+			if(f) { cfgPath = c; break; }
+		}
+		if(!f) return;
+		int start = 0, count = 8, every = 1;
+		char line[256];
+		while(fgets(line, sizeof(line), f))
+		{
+			int v = 0;
+			if(sscanf(line, "start=%d", &v) == 1) start = v;
+			else if(sscanf(line, "count=%d", &v) == 1) count = v;
+			else if(sscanf(line, "every=%d", &v) == 1) every = (v > 0) ? v : 1;
+		}
+		fclose(f);
+		if(count <= 0) return;
+		auto slash = cfgPath.find_last_of('/');
+		m_dumpDir = (slash == std::string::npos) ? std::string("dump") : cfgPath.substr(0, slash) + "/dump";
+		mkdir(m_dumpDir.c_str(), 0777);
+		m_dumpStart = start;
+		m_dumpCount = count;
+		m_dumpEvery = every;
+		m_dumpEnabled = true;
+		CLog::GetInstance().Print(LOG_NAME, "framedump on start=%d count=%d every=%d dir=%s\n", start, count, every, m_dumpDir.c_str());
+	}
+	if(!m_dumpEnabled) return;
+	const int frame = m_dumpFrame++;
+	if(frame < m_dumpStart) return;
+	if(m_dumpWritten >= m_dumpCount) return;
+	if(((frame - m_dumpStart) % m_dumpEvery) != 0) return;
+
+	const int w = GetCrtWidth() * g_res_factor;
+	const int h = GetCrtHeight() * g_res_factor;
+	if((w <= 0) || (h <= 0)) return;
+	std::vector<uint8_t> pixels(static_cast<size_t>(w) * h * 3);
+	GLint prevRead = 0;
+	glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prevRead);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, m_presentFramebuffer);
+	glPixelStorei(GL_PACK_ALIGNMENT, 1);
+	glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, prevRead);
+	if(glGetError() != GL_NO_ERROR) return;
+
+	char path[512];
+	snprintf(path, sizeof(path), "%s/frame_%05d.ppm", m_dumpDir.c_str(), frame);
+	FILE* out = fopen(path, "wb");
+	if(!out) return;
+	fprintf(out, "P6\n%d %d\n255\n", w, h);
+	for(int y = h - 1; y >= 0; y--)
+	{
+		// GL rows come bottom-up, PPM rows go top-down
+		fwrite(pixels.data() + static_cast<size_t>(y) * w * 3, 1, static_cast<size_t>(w) * 3, out);
+	}
+	fclose(out);
+	m_dumpWritten++;
+	CLog::GetInstance().Print(LOG_NAME, "framedump wrote %s\n", path);
+}
+
 void CGSH_OpenGL_Libretro::PresentBackbuffer()
 {
 	CLog::GetInstance().Print(LOG_NAME, "%s\n", __FUNCTION__);
 
 	GpuTimerEnd();
+	FrameDumpMaybe();
 	if(g_video_cb)
     {
         ZamanPhase::presents.fetch_add(1, std::memory_order_relaxed);
