@@ -204,6 +204,13 @@ void CGSH_OpenGL_Libretro::FrameCaptureMaybe()
 	if(!m_capChecked)
 	{
 		m_capChecked = true;
+		//Fingerprints are on by default: no file on the device is needed for them. A config file only overrides.
+		m_fpStart = 300;
+		m_fpEvery = 60;
+		m_fpCount = 24;
+		m_dumpStart = 0;
+		m_dumpEvery = 1;
+		m_dumpCount = 0;
 		std::vector<std::string> candidates;
 		const char* envPath = getenv("ZAMAN_FRAMEDUMP");
 		const char* extPath = getenv("EXTERNAL_STORAGE");
@@ -217,9 +224,8 @@ void CGSH_OpenGL_Libretro::FrameCaptureMaybe()
 			f = fopen(c.c_str(), "r");
 			if(f) { cfgPath = c; break; }
 		}
-		if(!f) return;
 		char line[256];
-		while(fgets(line, sizeof(line), f))
+		while(f && fgets(line, sizeof(line), f))
 		{
 			int v = 0;
 			if(sscanf(line, "fpstart=%d", &v) == 1) m_fpStart = v;
@@ -229,7 +235,7 @@ void CGSH_OpenGL_Libretro::FrameCaptureMaybe()
 			else if(sscanf(line, "count=%d", &v) == 1) m_dumpCount = v;
 			else if(sscanf(line, "every=%d", &v) == 1) m_dumpEvery = (v > 0) ? v : 1;
 		}
-		fclose(f);
+		if(f) fclose(f);
 		if(m_fpCount < 0) m_fpCount = 0;
 		if(m_dumpCount < 0) m_dumpCount = 0;
 		auto slash = cfgPath.find_last_of('/');
