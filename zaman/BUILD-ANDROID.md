@@ -11,11 +11,17 @@ Everything needed to build `libplay_libretro_android.so` is in this repository: 
 | `zaman` | the counters the app reads (`phase_v1`, `phase_v1b`, `tx_n`, `dp_n`, `fb_att`, EE/VU split) |
 | `zaman-fbsw-counter` | adds `fb_sw`: render-target switch traffic per window |
 | `zaman-framedump` | adds frame fingerprints + PPM frame dumper |
+| `zaman-coreopts` | current shipped core: adds `play_gs_threaded` as a core option (default off = current behaviour) |
 
 ## Proven toolchain
 
-The core shipped inside Zaman Games 1.0.9 is byte-identical to the stripped `arm64-v8a` artifact of
-workflow run 47729024929 (commit 1a2d005 on `zaman-framedump`):
+The core shipped inside Zaman Games 1.0.18 is byte-identical to the stripped `arm64-v8a` artifact of
+workflow run 48049717862 (commit 19a1b76 on `zaman-coreopts`), stripped with the NDK's `llvm-strip
+--strip-all`: 5,560,800 bytes, sha256 `472bb430394b075f5272269c0a99e77d69bb62d99810cfac01dced8d62a4db1c`
+(checked 8 December 2026 against the file inside the published 1.0.18 APK).
+
+The core shipped inside 1.0.9 was built the same way from workflow run 47729024929 (commit 1a2d005 on
+`zaman-framedump`):
 
 | Piece | Version |
 | --- | --- |
