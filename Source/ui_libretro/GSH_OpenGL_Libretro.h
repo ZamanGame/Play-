@@ -7,7 +7,7 @@
 class CGSH_OpenGL_Libretro : public CGSH_OpenGL
 {
 public:
-	CGSH_OpenGL_Libretro();
+	explicit CGSH_OpenGL_Libretro(bool gsThreaded = false);
 	virtual ~CGSH_OpenGL_Libretro();
 
 	static FactoryFunction GetFactoryFunction();

@@ -14,6 +14,7 @@
 #define LOG_NAME "LIBRETRO"
 
 extern int g_res_factor;
+extern bool g_gs_threaded;
 extern "C" void zaman_log_line(const char* s);
 extern CGSHandler::PRESENTATION_MODE g_presentation_mode;
 extern retro_video_refresh_t g_video_cb;
@@ -92,8 +93,8 @@ namespace
 	}
 }
 
-CGSH_OpenGL_Libretro::CGSH_OpenGL_Libretro()
-    : CGSH_OpenGL(false)
+CGSH_OpenGL_Libretro::CGSH_OpenGL_Libretro(bool gsThreaded)
+    : CGSH_OpenGL(gsThreaded)
 {
 }
 
@@ -103,7 +104,7 @@ CGSH_OpenGL_Libretro::~CGSH_OpenGL_Libretro()
 
 CGSH_OpenGL::FactoryFunction CGSH_OpenGL_Libretro::GetFactoryFunction()
 {
-	return []() { return new CGSH_OpenGL_Libretro(); };
+	return []() { return new CGSH_OpenGL_Libretro(g_gs_threaded); };
 }
 
 void CGSH_OpenGL_Libretro::InitializeImpl()

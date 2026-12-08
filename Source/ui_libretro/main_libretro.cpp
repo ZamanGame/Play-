@@ -44,6 +44,7 @@ struct retro_hw_render_callback g_hw_render
 int g_res_factor = 1;
 CGSHandler::PRESENTATION_MODE g_presentation_mode = CGSHandler::PRESENTATION_MODE::PRESENTATION_MODE_FIT;
 bool g_forceBilinearTextures = false;
+bool g_gs_threaded = false;
 
 static std::vector<struct retro_variable> m_vars =
     {
@@ -53,6 +54,7 @@ static std::vector<struct retro_variable> m_vars =
         {"play_ee_speed", "EE Speed (Zaman); Auto|100%|85%|70%|55%|40%"},
         {"play_audio_queue", "Audio Buffer (Zaman); enabled|disabled"},
         {"play_bounded_wait", "Bounded GS Wait (Zaman); enabled|disabled"},
+        {"play_gs_threaded", "GS Threading (Zaman); false|true"},
         {NULL, NULL},
 };
 
@@ -464,6 +466,7 @@ void updateVars()
 			}
 
             if(i == 5) ZamanPhase::boundedWait.store(std::string(var.value) != "disabled");
+            if(i == 6) g_gs_threaded = (std::string(var.value) == "true");
             if(i == 4 && m_virtualMachine && m_virtualMachine->GetSoundHandler())
                 static_cast<CSH_LibreAudio*>(m_virtualMachine->GetSoundHandler())->SetQueueEnabled(std::string(var.value) != "disabled");
 			if(videoUpdate)
