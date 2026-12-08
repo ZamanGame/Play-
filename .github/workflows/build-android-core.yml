@@ -1,0 +1,40 @@
+name: build-android-core
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'Source/**'
+      - 'zaman/**'
+      - '.github/workflows/build-android-core.yml'
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install pinned NDK
+        run: |
+          ANDROID_SDK_ROOT="$ANDROID_HOME" yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;26.1.10909125" >/dev/null
+          echo "ANDROID_NDK=$ANDROID_HOME/ndk/26.1.10909125" >> "$GITHUB_ENV"
+      - name: Build core (arm64-v8a)
+        env:
+          NINJA_EXE: /usr/bin/ninja
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build
+          export ANDROID_TOOLCHAIN_FILE="$ANDROID_NDK/build/cmake/android.toolchain.cmake"
+          bash zaman/build-android.sh arm64-v8a
+      - name: Checksum
+        run: sha256sum zaman/out/libplay_libretro_android.so | tee zaman/out/libplay_libretro_android.so.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libplay_libretro_android-arm64-v8a
+          path: |
+            zaman/out/libplay_libretro_android.so
+            zaman/out/libplay_libretro_android.so.sha256
+          if-no-files-found: error
